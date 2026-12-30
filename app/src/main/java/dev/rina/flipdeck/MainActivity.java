@@ -57,6 +57,16 @@ public final class MainActivity extends Activity implements Deck.Actions {
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::back);
     }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused && CoverService.isCover(getWindowManager().getDefaultDisplay())){
+            WindowInsetsController bars=getWindow().getInsetsController();
+            if(bars!=null){
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                bars.hide(WindowInsets.Type.navigationBars());
+            }
+        }
+    }
     @Override protected void onNewIntent(Intent i){
         super.onNewIntent(i);
         if(CoverService.EDIT.equals(i.getAction())){board.go(read(this).current);edit();}
@@ -70,6 +80,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
     }
     @Override protected void onResume(){
         super.onResume();
+        resumeClock();
         if(awaitingOverlay){
             awaitingOverlay=false;
             if(Settings.canDrawOverlays(this))notifications();else toast(this,"Показ поверх окон выключен");
@@ -141,8 +152,12 @@ public final class MainActivity extends Activity implements Deck.Actions {
     public void add(int x,int y){
         panel("Добавить").option("Приложение",true,()->apps(x,y))
             .option("Виджет Android",()->providers(x,y))
-            .option("Часы   ·   3 × 2",()->insert(Board.CLOCK,"","Часы",-1,x,y,3,2))
-            .option("Заряд   ·   2 × 1",()->insert(Board.POWER,"","Заряд",-1,x,y,2,1)).show();
+            .option("Часы Samsung",()->{
+                AppWidgetProviderInfo clock=SamsungClock.find(widgets.manager,getPackageManager());
+                if(clock!=null)bind(clock,x,y);
+                else panel("Часы Samsung").note("Цифровые часы Samsung не найдены. Проверь доступные виджеты.")
+                    .option("Виджеты Android",true,()->providers(x,y)).show();
+            }).show();
     }
     public void remove(Board.Item i){
         if(i.widgetId>0)panel("Убрать виджет?").note(i.label)
@@ -176,7 +191,19 @@ public final class MainActivity extends Activity implements Deck.Actions {
         p.option("Применить    "+w+" × "+h,true,()->{
             if(board.page().place(i,i.x,i.y,w,h,false))deck.commit();
             else{toast(this,"Для такого размера нет места");resize(i,w,h);}
-        }).option("Убрать с экрана",()->remove(i)).show();
+        });
+        if(i.widgetId>0){
+            AppWidgetProviderInfo provider=widgets.manager.getAppWidgetInfo(i.widgetId);
+            if(SamsungClock.owns(provider)&&provider.configure!=null)p.option("Настроить часы Samsung",()->{
+                if(CoverService.isCover(getWindowManager().getDefaultDisplay())){
+                    toast(this,"Открой эту настройку на раскрытом телефоне");return;
+                }
+                external(85);
+                try{widgets.host.startAppWidgetConfigureActivityForResult(this,i.widgetId,0,85,null);}
+                catch(RuntimeException e){external(-1);toast(this,"Samsung не разрешил повторную настройку");}
+            });
+        }
+        p.option("Убрать с экрана",()->remove(i)).show();
     }
     public void open(Board.Item i){
         ComponentName name=ComponentName.unflattenFromString(i.key);
@@ -238,11 +265,40 @@ public final class MainActivity extends Activity implements Deck.Actions {
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER,info.provider),BIND);
         }catch(RuntimeException e){cancelPending();toast(this,"Android не разрешил добавление виджета");}
     }
+    void cancelDeferred(){
+        SharedPreferences p=prefs(this);
+        widgets.release(p.getInt("clockId",-1));p.edit().remove("clockId").apply();
+    }
+    void resumeClock(){
+        if(pending>0||externalRequest>=0||CoverService.isCover(getWindowManager().getDefaultDisplay()))return;
+        SharedPreferences p=prefs(this);
+        int id=p.getInt("clockId",-1);
+        if(id<=0)return;
+        if(dialog!=null)dialog.dismiss();
+        pending=id;px=p.getInt("clockX",0);py=p.getInt("clockY",0);pageIndex=p.getInt("clockPage",0);
+        p.edit().remove("clockId").apply();
+        deck.edit=true;configure();
+    }
     void cancelPending(){widgets.release(pending);pending=-1;}
     void configure(){
         AppWidgetProviderInfo info=widgets.manager.getAppWidgetInfo(pending);
         if(info==null){cancelPending();toast(this,"Виджет недоступен");return;}
-        if(info.configure==null){finishWidget();return;}
+        boolean samsung=SamsungClock.owns(info);
+        if(info.configure==null || (samsung && (info.widgetFeatures & AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL)!=0)){
+            finishWidget();return;
+        }
+        if(samsung && CoverService.isCover(getWindowManager().getDefaultDisplay())){
+            SharedPreferences p=prefs(this);
+            int old=p.getInt("clockId",-1);
+            if(old>0 && old!=pending)widgets.release(old);
+            p.edit().putInt("clockId",pending).putInt("clockX",px).putInt("clockY",py)
+                .putInt("clockPage",pageIndex).apply();
+            pending=-1;
+            Panel notice=panel("Настройка часов").note("Раскрой телефон и открой FlipDeck. Настройка Samsung продолжится на большом экране.")
+                .option("Отменить добавление",this::cancelDeferred);
+            notice.setCanceledOnTouchOutside(false);
+            notice.show();return;
+        }
         external(CONFIG);
         try{widgets.host.startAppWidgetConfigureActivityForResult(this,pending,0,CONFIG,null);}
         catch(RuntimeException e){
@@ -258,6 +314,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         float density=getResources().getDisplayMetrics().density;
         int w=info.targetCellWidth>0?info.targetCellWidth:(int)Math.ceil(info.minWidth/(density*54));
         int h=info.targetCellHeight>0?info.targetCellHeight:(int)Math.ceil(info.minHeight/(density*52));
+        if(SamsungClock.digital(info,getPackageManager())){w=3;h=2;}
         insert(Board.WIDGET,info.provider.flattenToString(),info.loadLabel(getPackageManager()),id,px,py,w,h);
     }
     void wallpaper(){

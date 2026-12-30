@@ -41,9 +41,11 @@ final class Widgets {
                 AppWidgetHostView v=host.createView(c,i.widgetId,info);
                 v.setPadding(0,0,0,0);
                 float d=c.getResources().getDisplayMetrics().density;
+                boolean digital=SamsungClock.digital(info,c.getPackageManager());
+                int logicalW=digital?Ui.dp(c,112):width,logicalH=digital?Ui.dp(c,50):height;
                 v.updateAppWidgetSize(new Bundle(),Collections.singletonList(
-                        new SizeF(Math.max(1,width/d),Math.max(1,height/d))));
-                return v;
+                        new SizeF(Math.max(1,logicalW/d),Math.max(1,logicalH/d))));
+                return digital?SamsungClock.fit(c,v,width,height,logicalW,logicalH):v;
             }
         }catch(RuntimeException ignored){}
         TextView t=Ui.label(c,i.label+"\nДобавь заново",11,Ui.WHITE);

@@ -160,7 +160,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
         try{
             int size=small?dp(screen,38):WindowManager.LayoutParams.MATCH_PARENT;
             int flags=FLAG_NOT_FOCUSABLE|FLAG_HARDWARE_ACCELERATED;
-            if(!small)flags|=FLAG_LAYOUT_IN_SCREEN;
+            if(!small)flags|=FLAG_LAYOUT_IN_SCREEN|FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
             WindowManager.LayoutParams params=new WindowManager.LayoutParams(size,size,TYPE_APPLICATION_OVERLAY,flags,small?PixelFormat.TRANSLUCENT:PixelFormat.OPAQUE);
             params.gravity=Gravity.TOP|Gravity.LEFT;
             if(small){
@@ -171,6 +171,8 @@ public final class CoverService extends Service implements DisplayManager.Displa
                 button.setOnLongClickListener(v->{stopSelf();return true;});
             }else{
                 params.setFitInsetsTypes(0);
+                params.layoutInDisplayCutoutMode=LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                params.systemUiVisibility=View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
                 deck=new Deck(screen,read(screen),new Widgets(screen),this);window=deck;
                 deck.start();
             }

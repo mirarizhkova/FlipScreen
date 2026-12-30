@@ -32,6 +32,30 @@ public class DeckTest {
     static void touch(Grid g,int type,float x,float y){
         MotionEvent e=MotionEvent.obtain(20,30,type,x,y,0);g.dispatchTouchEvent(e);e.recycle();
     }
+    @Test public void clockSelectionAndScale(){
+        assertTrue(SamsungClock.rank(".DigitalClockWidgetProvider","Часы")>0);
+        assertEquals(0,SamsungClock.rank(".AnalogClockWidget","Аналоговые часы"));
+        assertEquals(0,SamsungClock.rank(".DualClockWidget","Dual clock"));
+        assertEquals(0,SamsungClock.rank(".AlarmClockWidget","Будильник"));
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();a.add(0,0);
+            assertEquals(3,a.dialog.body.getChildCount());
+            assertEquals("Часы Samsung",((TextView)a.dialog.body.getChildAt(2)).getText().toString());
+            a.dialog.dismiss();
+            View one=new View(a),two=new View(a);
+            SamsungClock.fit(a,one,212,90,224,100);
+            SamsungClock.fit(a,two,424,180,224,100);
+            assertEquals(one.getScaleX()*2,two.getScaleX(),.001f);
+            assertEquals(two.getScaleX(),two.getScaleY(),.001f);
+        }
+    }
+    @Test public void fullBleedBehindNavigation(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            Deck d=ctl.get().deck;d.bottom=66;layout(d,748,720);
+            assertEquals(720,d.wall.getHeight());assertEquals(748,d.wall.getWidth());
+            assertTrue(d.grid.getBottom()<=654);
+        }
+    }
     @Test public void detectFlip(){
         assertTrue(CoverService.recognized("samsung","SM-F741B",748,720));
         assertTrue(CoverService.recognized("Samsung","SM-F731U1",720,748));
