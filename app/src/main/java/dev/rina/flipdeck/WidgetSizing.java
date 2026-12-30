@@ -34,14 +34,14 @@ final class WidgetSizing {
     }
     private static int clamp(int n,int min,int max){return Math.max(min,Math.min(max,n));}
     private static int span(int px,float density,float cell,int max){
-        return clamp((int)Math.ceil((Math.max(0,px)/density+3)/cell),1,max);
+        return clamp((int)Math.ceil((Math.max(0,px)/density+Grid.WIDGET_GAP_DP)/cell),1,max);
     }
     private static int minSpan(int min,int fallback,float density,float cell,int limit){
         return span(min>0?min:fallback,density,cell,limit);
     }
     private static int maxSpan(int px,float density,float cell,int min,int limit){
         if(px<=0)return limit;
-        return clamp((int)Math.floor((px/density+3)/cell),min,limit);
+        return clamp((int)Math.floor((px/density+Grid.WIDGET_GAP_DP)/cell),min,limit);
     }
     static int[] initial(Context c,AppWidgetProviderInfo p,int rows){
         float[] cell=cells(c,rows);
@@ -66,8 +66,8 @@ final class WidgetSizing {
     }
     static Bundle options(Context c,AppWidgetProviderInfo p,int rows){
         int[] size=initial(c,p,rows);float[] cell=cells(c,rows);
-        int width=Math.max(1,Math.round(size[0]*cell[0]-3));
-        int height=Math.max(1,Math.round(size[1]*cell[1]-3));
+        int width=Math.max(1,Math.round(size[0]*cell[0]-Grid.WIDGET_GAP_DP));
+        int height=Math.max(1,Math.round(size[1]*cell[1]-Grid.WIDGET_GAP_DP));
         Bundle options=new Bundle();
         options.putInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN);
         options.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,width);

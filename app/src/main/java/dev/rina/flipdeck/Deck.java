@@ -11,6 +11,7 @@ final class Deck extends FrameLayout {
     interface Actions{
         void edit();void menu();void add(int x,int y);void item(Board.Item i);void remove(Board.Item i);
         void open(Board.Item i);void widgetTapped();void pages();void rows();
+        default void interaction(){}
     }
     final Board board;
     final Actions actions;
@@ -111,6 +112,8 @@ final class Deck extends FrameLayout {
         settling.start();
     }
     @Override public boolean dispatchTouchEvent(MotionEvent e){
+        // Observe interaction before children (including RemoteViews) consume it.
+        actions.interaction();
         if(settling!=null&&e.getActionMasked()==MotionEvent.ACTION_DOWN)settling.end();
         return super.dispatchTouchEvent(e);
     }

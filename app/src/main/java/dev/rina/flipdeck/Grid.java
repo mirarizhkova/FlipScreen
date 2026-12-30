@@ -9,6 +9,7 @@ import android.widget.*;
 import static dev.rina.flipdeck.Ui.*;
 
 final class Grid extends FrameLayout {
+    static final int WIDGET_GAP_DP=8,WIDGET_RADIUS_DP=24;
     final Deck deck;
     final Board.Page page;
     final boolean edit;
@@ -37,9 +38,19 @@ final class Grid extends FrameLayout {
     int cellY(float y){return (int)Math.floor(y/ch);}
     int side(){return Math.round(Math.min(cw,ch)*(edit?.73f:.76f));}
     void tile(Board.Item i){
-        int w=i.isApp()?side():Math.round(i.w*cw)-dp(c,3);
-        int h=i.isApp()?side():Math.round(i.h*ch)-dp(c,3);
-        int x=Math.round((i.x+i.w/2f)*cw-w/2f),y=Math.round((i.y+i.h/2f)*ch-h/2f);
+        int w,h,x,y;
+        if(i.isApp()){
+            w=h=side();
+            x=Math.round((i.x+i.w/2f)*cw-w/2f);y=Math.round((i.y+i.h/2f)*ch-h/2f);
+        }else{
+            // Shared rounded cell edges: adjacent widgets always leave the same
+            // pixel gap, even if a cell is a fractional number of pixels wide.
+            int gap=Math.min(dp(c,WIDGET_GAP_DP),Math.max(0,(int)Math.min(cw,ch)-1));
+            int before=gap/2,after=gap-before;
+            x=Math.round(i.x*cw)+before;y=Math.round(i.y*ch)+before;
+            w=Math.round((i.x+i.w)*cw)-after-x;
+            h=Math.round((i.y+i.h)*ch)-after-y;
+        }
         View v;
         if(i.isApp()){
             ImageView image=new ImageView(c);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -60,8 +71,22 @@ final class Grid extends FrameLayout {
             };
             t.setText(Status.battery(c));t.setTextColor(0xFFD4FFE4);t.setGravity(Gravity.CENTER);t.setPadding(dp(c,4),0,dp(c,4),0);
             t.setAutoSizeTextTypeUniformWithConfiguration(9,40,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            t.setBackground(glass(c,0xAD103B38,16));v=t;
+            t.setBackground(glass(c,0xAD103B38,WIDGET_RADIUS_DP));v=t;
         }else v=deck.widgets.view(c,i,w,h);
+        if(!i.isApp()&&!Board.CLOCK.equals(i.type)){
+            // Clip the whole hosted widget, including square or mismatched
+            // backgrounds, independently of provider RemoteViews updates.
+            FrameLayout card=new FrameLayout(c);
+            card.setOutlineProvider(new ViewOutlineProvider(){
+                @Override public void getOutline(View view,Outline outline){
+                    float radius=Math.min(dp(c,WIDGET_RADIUS_DP),Math.min(view.getWidth(),view.getHeight())/2f);
+                    outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),radius);
+                }
+            });
+            card.setClipToOutline(true);
+            card.addView(v,new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT));
+            v=card;
+        }
         v.setTag(i);
         if(edit)v.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         put(this,v,x,y,w,h);

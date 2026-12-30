@@ -38,6 +38,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
     }
     final Handler handler=new Handler(Looper.getMainLooper());
     final Runnable check=this::refresh;
+    final Runnable screenIdle=()->setScreenAwake(false);
     final Runnable collapse=()->{if(this.deck!=null)show(true);};
     final BroadcastReceiver receiver=new BroadcastReceiver(){
         public void onReceive(Context c,Intent intent){
@@ -166,7 +167,25 @@ public final class CoverService extends Service implements DisplayManager.Displa
     void unavailable(RuntimeException e){
         detach();report("One UI не открыла окно · "+e.getClass().getSimpleName());
     }
+    void setScreenAwake(boolean awake){
+        if(deck==null||window!=deck||wm==null)return;
+        if(!(window.getLayoutParams() instanceof WindowManager.LayoutParams))return;
+        WindowManager.LayoutParams p=(WindowManager.LayoutParams)window.getLayoutParams();
+        if(((p.flags&FLAG_KEEP_SCREEN_ON)!=0)==awake)return;
+        if(awake)p.flags|=FLAG_KEEP_SCREEN_ON;
+        else p.flags&=~FLAG_KEEP_SCREEN_ON;
+        try{wm.updateViewLayout(window,p);}
+        catch(RuntimeException e){android.util.Log.w("FlipDeck","Cover screen timeout",e);}
+    }
+    @Override public void interaction(){
+        if(deck==null||window!=deck)return;
+        setScreenAwake(true);
+        int timeout=Settings.System.getInt(getContentResolver(),Settings.System.SCREEN_OFF_TIMEOUT,30000);
+        handler.removeCallbacks(screenIdle);
+        handler.postDelayed(screenIdle,Math.max(5000L,Math.min(timeout,1800000L)));
+    }
     void removeWindow(){
+        handler.removeCallbacks(screenIdle);
         handler.removeCallbacks(collapse);
         if(deck!=null){deck.pause();deck=null;}
         if(window!=null)try{wm.removeViewImmediate(window);}catch(RuntimeException ignored){}
@@ -179,7 +198,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
         try{
             int size=small?dp(screen,38):WindowManager.LayoutParams.MATCH_PARENT;
             int flags=FLAG_NOT_FOCUSABLE|FLAG_HARDWARE_ACCELERATED;
-            if(!small)flags|=FLAG_LAYOUT_IN_SCREEN|FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
+            if(!small)flags|=FLAG_LAYOUT_IN_SCREEN|FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS|FLAG_KEEP_SCREEN_ON;
             WindowManager.LayoutParams params=new WindowManager.LayoutParams(size,size,TYPE_APPLICATION_OVERLAY,flags,small?PixelFormat.TRANSLUCENT:PixelFormat.OPAQUE);
             params.gravity=Gravity.TOP|Gravity.LEFT;
             if(small){
@@ -198,7 +217,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
                 deck.start();
             }
             wm.addView(window,params);
-            if(!small)startFirst=false;
+            if(!small){startFirst=false;interaction();}
             report(small?"Свёрнуто · удерживай кнопку для выхода":"Сетка открыта · нажми слева, чтобы свернуть");
         }catch(RuntimeException e){unavailable(e);}
     }

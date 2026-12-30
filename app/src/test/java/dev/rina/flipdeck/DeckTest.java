@@ -49,6 +49,52 @@ public class DeckTest {
             assertEquals(two.getScaleX(),two.getScaleY(),.001f);
         }
     }
+    @Test public void adjacentWidgetTilesHaveExactlyOneGap() {
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();Board.Page p=new Board.Page();p.rows=5;
+            Board.Item[] items={
+                new Board.Item(Board.POWER,"","A",-1,0,0,2,2),
+                new Board.Item(Board.WIDGET,"","B",-1,2,0,4,1),
+                new Board.Item(Board.WIDGET,"","C",-1,2,1,4,1),
+                new Board.Item(Board.WIDGET,"","D",-1,0,2,6,2)};
+            for(Board.Item item:items)assertTrue(p.place(item,item.x,item.y,item.w,item.h,true));
+            for(int[] wh:new int[][]{{641,547},{721,631},{903,807}}){
+                Grid g=new Grid(a.deck,wh[0],wh[1],p);
+                g.measure(View.MeasureSpec.makeMeasureSpec(wh[0],View.MeasureSpec.EXACTLY),
+                          View.MeasureSpec.makeMeasureSpec(wh[1],View.MeasureSpec.EXACTLY));
+                g.layout(0,0,wh[0],wh[1]);
+                View A=g.findViewWithTag(items[0]),B=g.findViewWithTag(items[1]),
+                     C=g.findViewWithTag(items[2]),D=g.findViewWithTag(items[3]);
+                int gap=Ui.dp(a,8);
+                assertEquals(gap,B.getLeft()-A.getRight());
+                assertEquals(gap,C.getLeft()-A.getRight());
+                assertEquals(gap,C.getTop()-B.getBottom());
+                assertEquals(gap,D.getTop()-A.getBottom());
+                assertEquals(gap,D.getTop()-C.getBottom());
+                assertEquals(A.getTop(),B.getTop());assertEquals(A.getBottom(),C.getBottom());
+            }
+        }
+    }
+    @Test public void cardWidgetsShareRoundedOuterOutline(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();Board.Page p=new Board.Page();p.rows=5;
+            Board.Item power=new Board.Item(Board.POWER,"","A",-1,0,0,3,2);
+            Board.Item widget=new Board.Item(Board.WIDGET,"","B",-1,3,0,3,1);
+            assertTrue(p.place(power,0,0,3,2,true));assertTrue(p.place(widget,3,0,3,1,true));
+            for(int height:new int[]{547,641}){
+                Grid g=new Grid(a.deck,641,height,p);
+                g.measure(View.MeasureSpec.makeMeasureSpec(641,View.MeasureSpec.EXACTLY),
+                          View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));g.layout(0,0,641,height);
+                for(Board.Item item:new Board.Item[]{power,widget}){
+                    View v=g.findViewWithTag(item);Outline o=new Outline();
+                    assertTrue(v.getClipToOutline());v.getOutlineProvider().getOutline(v,o);
+                    float radius=Math.min(Ui.dp(a,24),Math.min(v.getWidth(),v.getHeight())/2f);
+                    assertEquals(radius,o.getRadius(),.001f);
+                    Rect r=new Rect();assertTrue(o.getRect(r));assertEquals(new Rect(0,0,v.getWidth(),v.getHeight()),r);
+                }
+            }
+        }
+    }
     @Test public void statusReportsActualBatteryAndAirplaneMode(){
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctl.get();
