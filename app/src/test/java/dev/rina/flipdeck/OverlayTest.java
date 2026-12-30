@@ -67,6 +67,17 @@ public class OverlayTest {
         }finally{controller.destroy();}
     }
 
+    @Test public void unlockShowsWithoutWaiting(){
+        ServiceController<CoverService> controller=startCover();
+        try{
+            CoverService service=controller.get();
+            service.detach();service.receiver.onReceive(service,new Intent(Intent.ACTION_USER_PRESENT));
+            assertNotNull(service.deck);
+            service.detach();Ui.prefs(service).edit().putBoolean("nativeCover",true).apply();
+            service.receiver.onReceive(service,new Intent(Intent.ACTION_USER_PRESENT));
+            assertTrue(service.window instanceof Ui.Handle);
+        }finally{controller.destroy();}
+    }
     @Test public void virtualCoverAndLock(){
         ShadowBuild.setManufacturer("samsung");ShadowBuild.setModel("SM-F741B");
         ShadowSettings.setCanDrawOverlays(true);

@@ -40,7 +40,7 @@ public class DeckTest {
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctl.get();a.add(0,0);
             assertEquals(3,a.dialog.body.getChildCount());
-            assertEquals("Часы",((TextView)a.dialog.body.getChildAt(2)).getText().toString());
+            assertEquals("Часы Samsung",((TextView)a.dialog.body.getChildAt(2)).getText().toString());
             a.dialog.dismiss();
             View one=new View(a),two=new View(a);
             SamsungClock.fit(a,one,212,90,224,100);
@@ -58,7 +58,7 @@ public class DeckTest {
     }
     @Test public void styleAndSizing() throws Exception {
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
-            MainActivity a=ctl.get();a.add(1,1);a.dialog.body.getChildAt(2).performClick();
+            MainActivity a=ctl.get();a.insert(Board.CLOCK,"","Часы",-1,1,1,3,2);a.item(a.board.page().at(1,1));a.dialog.body.getChildAt(4).performClick();
             LinearLayout body=a.dialog.body;
             ((LinearLayout)body.getChildAt(0)).getChildAt(2).performClick();
             ((SeekBar)((LinearLayout)body.getChildAt(1)).getChildAt(1)).setProgress(82);
@@ -101,6 +101,30 @@ public class DeckTest {
             assertEquals(42,Ui.read(a).page().at(1,0).widgetId);
             assertFalse(Ui.prefs(a).contains("adding"));
         }
+    }
+    @Test public void inboxSwipeAndReturn(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            Deck d=ctl.get().deck;d.edit=false;layout(d,748,720);
+            d.slide(250);assertTrue(d.neighbor instanceof Inbox);
+            assertEquals(250,d.currentView.getTranslationX(),.1);
+            assertEquals(250-d.travel,d.neighbor.getTranslationX(),.1);
+            d.releaseSwipe(true);if(d.settling!=null)d.settling.end();
+            assertTrue(d.inbox);assertEquals(0,d.board.current);
+            assertTrue(d.turn(1));if(d.settling!=null)d.settling.end();
+            assertFalse(d.inbox);assertTrue(d.currentView instanceof Grid);
+            d.edit=true;d.rebuild();d.slide(300);assertNull(d.neighbor);
+        }
+    }
+    @Test public void localHideAndFilters(){
+        android.app.Notification n=new android.app.Notification();
+        n.category="transport";n.flags=android.app.Notification.FLAG_ONGOING_EVENT;
+        android.service.notification.StatusBarNotification s=new android.service.notification.StatusBarNotification(
+            "test","test",9,null,10001,1,0,n,android.os.Process.myUserHandle(),123);
+        assertTrue(Inbox.visible(s,false,false));
+        assertFalse(Inbox.visible(s,true,false));assertFalse(Inbox.visible(s,false,true));
+        NoticeService.hidden.put(s.getKey(),123L);
+        assertFalse(Inbox.visible(s,false,false));NoticeService.hidden.clear();
+        assertTrue(Inbox.visible(s,false,false));
     }
     @Test public void detectFlip(){
         assertTrue(CoverService.recognized("samsung","SM-F741B",748,720));

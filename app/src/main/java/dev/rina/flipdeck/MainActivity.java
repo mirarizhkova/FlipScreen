@@ -105,6 +105,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
     }
     private void back(){
         if(dialog!=null&&dialog.isShowing()){dialog.dismiss();return;}
+        if(deck.inbox){deck.turn(1);return;}
         if(deck.edit){deck.edit=false;deck.commit();return;}
         finish();
     }
@@ -117,10 +118,37 @@ public final class MainActivity extends Activity implements Deck.Actions {
         String mode=CoverService.running==null?"Поверх экрана":"Поверх экрана   •   Вкл.";
         panel("FlipDeck").option(deck.edit?"Завершить правку":"Изменить сетку",true,()->{deck.edit=!deck.edit;deck.commit();})
             .option(mode,this::overlay)
+            .option("Доступ к уведомлениям",this::noticeSettings)
+            .option("Часы и экран One UI",this::nativeSettings)
             .option("Обои",this::wallpaper)
             .option("Экраны",this::pages)
             .option("Как пользоваться",this::help)
             .option("Закрыть FlipDeck",this::finish).show();
+    }
+    boolean folded(){return CoverService.isCover(getWindowManager().getDefaultDisplay());}
+    void noticeSettings(){
+        if(folded()){toast(this,"Открой этот пункт на раскрытом телефоне");return;}
+        panel("Уведомления").note("Android разрешит FlipDeck читать уведомления, включая личные сообщения. Содержимое используется только для показа на устройстве.")
+            .note("С первой страницы проведи вправо. Нажми на текст для раскрытия или × для скрытия только в FlipDeck.")
+            .option("Открыть доступ в Android",true,()->{
+                try{requestScreen(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),86);}
+                catch(RuntimeException e){toast(this,"Найди доступ к уведомлениям в настройках Android");}
+            }).show();
+    }
+    void nativeSettings(){
+        if(folded()){toast(this,"Открой этот пункт на раскрытом телефоне");return;}
+        boolean nativeMode=prefs(this).getBoolean("nativeCover",false);
+        panel("Часы и экран One UI")
+            .note("Для оригинальных стилей открой настройки Samsung → Внешний экран → выбери оформление и коснись часов.")
+            .note("После разблокировки можно оставить экран One UI и открывать сетку кнопкой с точками. Системные часы остаются на экране One UI.")
+            .option(nativeMode?"При запуске показывать сетку":"При запуске оставлять One UI",true,()->{
+                prefs(this).edit().putBoolean("nativeCover",!nativeMode).apply();
+                toast(this,nativeMode?"Сначала сетка FlipDeck":"Сначала внешний экран One UI");
+            })
+            .option("Открыть настройки Samsung",()->{
+                try{requestScreen(new Intent(Settings.ACTION_SETTINGS),87);}
+                catch(RuntimeException e){toast(this,"Открой настройки телефона");}
+            }).show();
     }
     void help(){
         panel("Управление")
@@ -133,7 +161,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         Panel p=panel("Экраны").option("＋  Добавить экран",true,()->{board.add();edit();deck.commit();});
         for(int i=0;i<board.pages.size();i++){
             int n=i;Board.Page page=board.pages.get(n);
-            p.option((n==board.current?"✓   ":"")+"Экран "+(n+1)+"    ·    6 × "+page.rows,()->{board.go(n);deck.commit();});
+            p.option((n==board.current?"✓   ":"")+"Экран "+(n+1)+"    ·    6 × "+page.rows,()->{deck.inbox=false;board.go(n);deck.commit();});
         }
         if(board.pages.size()>1)p.option("Удалить текущий экран",()->{
             panel("Удалить экран "+(board.current+1)+"?")
@@ -157,15 +185,12 @@ public final class MainActivity extends Activity implements Deck.Actions {
     public void add(int x,int y){
         panel("Добавить").option("Приложение",true,()->apps(x,y))
             .option("Виджет Android",()->providers(x,y))
-            .option("Часы",()->{
-                Board.Item clock=new Board.Item(Board.CLOCK,"","Часы",-1,x,y,3,2);
-                Face.editor(this,clock,()->{
-                    if(!board.page().place(clock,x,y,3,2,false)){
-                        board.add();board.page().place(clock,1,1,3,2,false);
-                        toast(this,"Часы добавлены на новый экран");
-                    }
-                    deck.commit();
-                });
+            .option("Часы Samsung",()->{
+                if(folded()){toast(this,"Для настройки часов раскрой телефон и открой FlipDeck");return;}
+                AppWidgetProviderInfo clock=SamsungClock.find(widgets.manager,getPackageManager());
+                if(clock!=null)bind(clock,x,y);
+                else panel("Часы Samsung").note("Цифровой виджет не найден. Оригинальные стили доступны на экране One UI.")
+                    .option("Часы и экран One UI",this::nativeSettings).option("Виджеты Android",()->providers(x,y)).show();
             }).show();
     }
     public void remove(Board.Item i){
@@ -201,17 +226,12 @@ public final class MainActivity extends Activity implements Deck.Actions {
             if(board.page().place(i,i.x,i.y,w,h,false))deck.commit();
             else{toast(this,"Для такого размера нет места");resize(i,w,h);}
         });
-        if(Board.CLOCK.equals(i.type))p.option("Шрифт, толщина и цвет",()->Face.editor(this,i,deck::commit));
+        if(Board.CLOCK.equals(i.type)){
+            p.option("Часы и экран One UI",this::nativeSettings);
+            p.option("Старые часы FlipDeck",()->{if(!folded())Face.editor(this,i,deck::commit);else toast(this,"Раскрой телефон для настройки");});
+        }
         if(i.widgetId>0){
             AppWidgetProviderInfo provider=widgets.manager.getAppWidgetInfo(i.widgetId);
-            if(SamsungClock.owns(provider))p.option("Заменить на часы FlipDeck",()->{
-                Board.Item clock=new Board.Item(Board.CLOCK,"","Часы",-1,i.x,i.y,i.w,i.h);
-                Face.editor(this,clock,()->{
-                    int index=board.page().items.indexOf(i);
-                    if(index<0)return;
-                    board.page().items.set(index,clock);deck.commit();widgets.release(i.widgetId);
-                });
-            });
             if(provider!=null&&provider.configure!=null)p.option("Настройки виджета",()->{
                 if(CoverService.isCover(getWindowManager().getDefaultDisplay())){
                     toast(this,"Открой эту настройку на раскрытом телефоне");return;
@@ -323,7 +343,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         AppWidgetProviderInfo info=widgets.manager.getAppWidgetInfo(pending);
         if(info==null){cancelPending();toast(this,"Виджет недоступен");return;}
         boolean samsung=SamsungClock.owns(info);
-        if(info.configure==null || (samsung && (info.widgetFeatures & AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL)!=0)){
+        if(info.configure==null){
             finishWidget();return;
         }
         if(samsung && CoverService.isCover(getWindowManager().getDefaultDisplay())){

@@ -40,8 +40,11 @@ public final class CoverService extends Service implements DisplayManager.Displa
     final Runnable collapse=()->{if(this.deck!=null)show(true);};
     final BroadcastReceiver receiver=new BroadcastReceiver(){
         public void onReceive(Context c,Intent intent){
-            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){returnSmall=false;detach();}
-            schedule();
+            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){
+                handler.removeCallbacks(check);returnSmall=false;detach();return;
+            }
+            handler.removeCallbacks(check);
+            refresh();
         }
     };
     DisplayManager displays;
@@ -105,7 +108,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
         displays.unregisterDisplayListener(this);unregisterReceiver(receiver);
         stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }
-    void schedule(){handler.removeCallbacks(check);handler.postDelayed(check,220);}
+    void schedule(){if(!handler.hasCallbacks(check))handler.post(check);}
     public void onDisplayAdded(int id){schedule();}
     public void onDisplayChanged(int id){schedule();}
     public void onDisplayRemoved(int id){if(id==displayId)detach();schedule();}
@@ -141,7 +144,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
             screen=createDisplayContext(d).createWindowContext(TYPE_APPLICATION_OVERLAY,null);
             screen.setTheme(R.style.DeckTheme);
             wm=screen.getSystemService(WindowManager.class);
-            boolean small=returnSmall;returnSmall=false;show(small);
+            boolean small=returnSmall||prefs(this).getBoolean("nativeCover",false);returnSmall=false;show(small);
         }catch(RuntimeException e){unavailable(e);}
     }
     void unavailable(RuntimeException e){
@@ -190,7 +193,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
         if(!launch(c,Intent.makeMainActivity(ComponentName.unflattenFromString(item.key))))show(false);
     }
     public void menu(){show(true);}
-    public void pages(){if(deck!=null&&!deck.turn(1)){deck.board.go(0);deck.commit();}}
+    public void pages(){if(deck!=null&&deck.settling==null&&!deck.turn(1)){deck.board.go(0);deck.commit();}}
     public void widgetTapped(){handler.postDelayed(collapse,230);}
     public void add(int x,int y){edit();}
     public void rows(){edit();}

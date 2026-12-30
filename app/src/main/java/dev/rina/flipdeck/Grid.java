@@ -25,9 +25,9 @@ final class Grid extends FrameLayout {
     int dragX,dragY;
     final Runnable hold=()->{if(!paging&&!dragging&&!held)holdCell();};
 
-    Grid(Deck d,int w,int h){
+    Grid(Deck d,int w,int h,Board.Page source){
         super(d.getContext());c=getContext();deck=d;width=w;height=h;
-        edit=d.edit;page=d.board.page();cw=w/(float)Board.COLS;ch=h/(float)page.rows;
+        edit=d.edit;page=source;cw=w/(float)Board.COLS;ch=h/(float)page.rows;
         threshold=ViewConfiguration.get(c).getScaledTouchSlop();
         setWillNotDraw(false);setClipChildren(false);
         if(edit)setBackground(glass(c,0x0CFFFFFF,18));
@@ -106,10 +106,10 @@ final class Grid extends FrameLayout {
     }
     boolean isWidget(){return hit!=null && Board.WIDGET.equals(hit.type);}
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){
-        float x=e.getX(), y=e.getY(), dx=x-startX, dy=y-startY;
+        float x=e.getX(), y=e.getY(), dx=e.getRawX()-startX, dy=e.getRawY()-startY;
         int a=e.getActionMasked();
         if(a==MotionEvent.ACTION_DOWN){
-            startX=x;startY=y;x0=cellX(x);y0=cellY(y);
+            startX=e.getRawX();startY=e.getRawY();x0=cellX(x);y0=cellY(y);
             hit=page.at(x0,y0);paging=dragging=held=false;
             if(!isWidget()||edit)postDelayed(hold,ViewConfiguration.getLongPressTimeout());
         }
@@ -128,14 +128,13 @@ final class Grid extends FrameLayout {
                     paging=true;
                 }else if(!paging&&!isWidget())held=true;
             }
-            if(paging)setTranslationX(dx*.54f);
+            if(paging)deck.slide(dx);
         }
         if(a==MotionEvent.ACTION_CANCEL || a==MotionEvent.ACTION_UP){
             removeCallbacks(hold);boolean ok=a==MotionEvent.ACTION_UP&&!held;
             if(paging){
-                int dir=dx<0?1:-1;
-                if(ok&&Math.abs(dx)>Math.max(threshold*2,width*.12f)&&deck.turn(dir))return true;
-                animate().translationX(0).setDuration(120).start();
+                deck.releaseSwipe(ok);
+                return true;
             }else if(dragging){
                 if(dragView!=null){dragView.setTranslationX(0);dragView.setTranslationY(0);dragView.setAlpha(1);}
                 if(ok && page.place(hit,dragX,dragY,hit.w,hit.h,true))deck.commit();
