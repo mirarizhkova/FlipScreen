@@ -17,13 +17,14 @@ import java.util.Locale;
 import static dev.rina.flipdeck.Ui.*;
 
 public final class MainActivity extends Activity implements Deck.Actions {
-    static final int WALL=80,BIND=81,CONFIG=82,WINDOW=83,NOTIFY=84;
+    static final int WALL=80,BIND=81,CONFIG=82,WINDOW=83,NOTIFY=84,DEFER=88;
     Board board;
     Deck deck;
     Widgets widgets;
     Panel dialog;
     int pending=-1,px,py,pageIndex;
-    boolean awaitingOverlay;
+    boolean awaitingOverlay,destroying;
+    int widgetStage=CONFIG;
     final Object externalToken=new Object();
     int externalRequest=-1;
     void external(int code){
@@ -50,6 +51,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         if(state!=null){
             external(state.getInt("external",-1));
             pending=state.getInt("id",-1);px=state.getInt("x");py=state.getInt("y");pageIndex=state.getInt("page");
+            widgetStage=prefs(this).getInt("addingStage",CONFIG);
             deck.edit=state.getBoolean("edit");awaitingOverlay=state.getBoolean("overlay");
         }
         setContentView(deck);
@@ -67,35 +69,32 @@ public final class MainActivity extends Activity implements Deck.Actions {
             }
         }
     }
+    void reloadBoard(){board.replaceWith(read(this));}
     @Override protected void onNewIntent(Intent i){
         super.onNewIntent(i);
-        if(CoverService.EDIT.equals(i.getAction())){board.go(read(this).current);edit();}
+        if(CoverService.EDIT.equals(i.getAction())){reloadBoard();edit();}
     }
     @Override protected void onStart(){
         super.onStart();
-        if(pending<0 && !deck.edit)board.go(read(this).current);
+        reloadBoard();
         Display d=getWindowManager().getDefaultDisplay();
-        CoverService.activeActivity(d==null?0:d.getDisplayId());
+        CoverService.activeActivity(externalToken,d==null?0:d.getDisplayId());
         deck.start();
     }
     @Override protected void onResume(){
         super.onResume();
-        resumeClock();
-        int saved=prefs(this).getInt("adding",-1);
-        if(saved>0&&externalRequest<0&&pending<=0){
-            restoreWidget();
-            confirmWidget();
-        }
+        resumeWidget();
         if(awaitingOverlay){
             awaitingOverlay=false;
             if(Settings.canDrawOverlays(this))notifications();else toast(this,"Показ поверх окон выключен");
         }
     }
     @Override protected void onStop(){
-        deck.pause();CoverService.activeActivity(-1);super.onStop();
+        deck.pause();CoverService.activeActivity(externalToken,-1);super.onStop();
     }
     @Override protected void onDestroy(){
-        if(dialog!=null)dialog.dismiss();if(isFinishing()&&pending>0)cancelPending();
+        destroying=true;
+        if(dialog!=null)dialog.dismiss();if(isFinishing()&&pending>0&&widgetStage!=DEFER)cancelPending();
         external(-1);
         super.onDestroy();
     }
@@ -119,7 +118,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         panel("FlipDeck").option(deck.edit?"Завершить правку":"Изменить сетку",true,()->{deck.edit=!deck.edit;deck.commit();})
             .option(mode,this::overlay)
             .option("Доступ к уведомлениям",this::noticeSettings)
-            .option("Часы и экран One UI",this::nativeSettings)
+            .option("Начальный экран",this::nativeSettings)
             .option("Обои",this::wallpaper)
             .option("Экраны",this::pages)
             .option("Как пользоваться",this::help)
@@ -138,16 +137,11 @@ public final class MainActivity extends Activity implements Deck.Actions {
     void nativeSettings(){
         if(folded()){toast(this,"Открой этот пункт на раскрытом телефоне");return;}
         boolean nativeMode=prefs(this).getBoolean("nativeCover",false);
-        panel("Часы и экран One UI")
-            .note("Для оригинальных стилей открой настройки Samsung → Внешний экран → выбери оформление и коснись часов.")
-            .note("После разблокировки можно оставить экран One UI и открывать сетку кнопкой с точками. Системные часы остаются на экране One UI.")
+        panel("Начальный экран")
+            .note("После разблокировки можно начать с сетки FlipDeck или оставить One UI и открывать сетку кнопкой с точками.")
             .option(nativeMode?"При запуске показывать сетку":"При запуске оставлять One UI",true,()->{
                 prefs(this).edit().putBoolean("nativeCover",!nativeMode).apply();
                 toast(this,nativeMode?"Сначала сетка FlipDeck":"Сначала внешний экран One UI");
-            })
-            .option("Открыть настройки Samsung",()->{
-                try{requestScreen(new Intent(Settings.ACTION_SETTINGS),87);}
-                catch(RuntimeException e){toast(this,"Открой настройки телефона");}
             }).show();
     }
     void help(){
@@ -185,12 +179,15 @@ public final class MainActivity extends Activity implements Deck.Actions {
     public void add(int x,int y){
         panel("Добавить").option("Приложение",true,()->apps(x,y))
             .option("Виджет Android",()->providers(x,y))
-            .option("Часы Samsung",()->{
-                if(folded()){toast(this,"Для настройки часов раскрой телефон и открой FlipDeck");return;}
-                AppWidgetProviderInfo clock=SamsungClock.find(widgets.manager,getPackageManager());
-                if(clock!=null)bind(clock,x,y);
-                else panel("Часы Samsung").note("Цифровой виджет не найден. Оригинальные стили доступны на экране One UI.")
-                    .option("Часы и экран One UI",this::nativeSettings).option("Виджеты Android",()->providers(x,y)).show();
+            .option("Часы",()->{
+                Board.Item clock=new Board.Item(Board.CLOCK,"","Часы",-1,x,y,3,2);
+                Face.editor(this,clock,()->{
+                    if(!board.page().place(clock,x,y,3,2,false)){
+                        board.add();board.page().place(clock,1,1,3,2,false);
+                        toast(this,"Часы добавлены на новый экран");
+                    }
+                    deck.commit();
+                });
             }).show();
     }
     public void remove(Board.Item i){
@@ -198,7 +195,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
             .option("Убрать",true,()->erase(i)).option("Отмена",()->{}).show();
         else erase(i);
     }
-    private void erase(Board.Item i){board.page().items.remove(i);widgets.release(i.widgetId);deck.commit();}
+    private void erase(Board.Item i){if(board.page().items.remove(i)){deck.commit();widgets.release(i.widgetId);}}
     public void item(Board.Item i){
         if(i.isApp()){
             panel(i.label).note("Чтобы переместить, перетащи значок в свободную ячейку.")
@@ -207,6 +204,8 @@ public final class MainActivity extends Activity implements Deck.Actions {
     }
     private void resize(Board.Item i,int w,int h){
         Panel p=panel("Размер виджета");
+        AppWidgetProviderInfo metadata=i.widgetId>0?widgets.manager.getAppWidgetInfo(i.widgetId):null;
+        int[] limits=WidgetSizing.limits(this,metadata,board.page().rows,i.w,i.h);
         String[] names={"Ширина","Высота"};
         for(int k=0;k<2;k++){
             boolean horizontal=k==0;
@@ -216,7 +215,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
             for(int step:new int[]{-1,1}){
                 int nw=horizontal?w+step:w,nh=horizontal?h:h+step;
                 TextView change=pill(this,step<0?"−":"＋",false,()->resize(i,nw,nh));
-                if(nw<1||nw>Board.COLS||nh<1||nh>board.page().rows){change.setEnabled(false);change.setAlpha(.32f);}
+                if(nw<Math.min(limits[0],w)||nw>Math.max(limits[1],w)||nh<Math.min(limits[2],h)||nh>Math.max(limits[3],h)){change.setEnabled(false);change.setAlpha(.32f);}
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(this,47),-1);
                 lp.leftMargin=dp(this,7);row.addView(change,lp);
             }
@@ -226,12 +225,17 @@ public final class MainActivity extends Activity implements Deck.Actions {
             if(board.page().place(i,i.x,i.y,w,h,false))deck.commit();
             else{toast(this,"Для такого размера нет места");resize(i,w,h);}
         });
-        if(Board.CLOCK.equals(i.type)){
-            p.option("Часы и экран One UI",this::nativeSettings);
-            p.option("Старые часы FlipDeck",()->{if(!folded())Face.editor(this,i,deck::commit);else toast(this,"Раскрой телефон для настройки");});
-        }
+        if(Board.CLOCK.equals(i.type))p.option("Шрифт, толщина и цвет",()->Face.editor(this,i,deck::commit));
         if(i.widgetId>0){
             AppWidgetProviderInfo provider=widgets.manager.getAppWidgetInfo(i.widgetId);
+            if(SamsungClock.owns(provider))p.option("Заменить на часы FlipDeck",()->{
+                Board.Item clock=new Board.Item(Board.CLOCK,"","Часы",-1,i.x,i.y,i.w,i.h);
+                Face.editor(this,clock,()->{
+                    int index=board.page().items.indexOf(i);
+                    if(index<0)return;
+                    board.page().items.set(index,clock);deck.commit();widgets.release(i.widgetId);
+                });
+            });
             if(provider!=null&&provider.configure!=null)p.option("Настройки виджета",()->{
                 if(CoverService.isCover(getWindowManager().getDefaultDisplay())){
                     toast(this,"Открой эту настройку на раскрытом телефоне");return;
@@ -245,12 +249,12 @@ public final class MainActivity extends Activity implements Deck.Actions {
     }
     public void open(Board.Item i){
         ComponentName name=ComponentName.unflattenFromString(i.key);
-        if(name!=null && launch(this,Intent.makeMainActivity(name)))widgetTapped();
+        if(name!=null && launch(this,Intent.makeMainActivity(name))){
+            CoverService service=CoverService.running;
+            if(service!=null&&service.cover()!=null)service.returnSmall=true;
+        }
     }
-    public void widgetTapped(){
-        CoverService service=CoverService.running;
-        if(service!=null&&service.cover()!=null)service.returnSmall=true;
-    }
+    public void widgetTapped(){/* In-widget controls do not dismiss the screen. */}
     void apps(int x,int y){
         PackageManager pm=getPackageManager();
         ArrayList<Panel.Choice> list=new ArrayList<>();
@@ -296,102 +300,122 @@ public final class MainActivity extends Activity implements Deck.Actions {
         }
         deck.commit();
     }
+    void widgetEvent(String message){
+        String line=message+" · id="+pending+" · стадия="+widgetStage;
+        android.util.Log.i("FlipDeck",line);
+        SharedPreferences p=prefs(this);
+        String previous=p.getString("widgetDebug","");
+        String combined=previous+"\n"+line;
+        p.edit().putString("widgetDebug",combined.substring(Math.max(0,combined.length()-1600))).apply();
+    }
+    void persistWidget(int stage){
+        widgetStage=stage;
+        prefs(this).edit().putInt("adding",pending).putInt("addingX",px).putInt("addingY",py)
+            .putInt("addingPage",pageIndex).putInt("addingStage",stage).apply();
+    }
     void bind(AppWidgetProviderInfo info,int x,int y){
-        if(pending>0)return;
+        if(externalRequest>=0){toast(this,"Сначала заверши открытую настройку");return;}
+        if(pending<=0)restoreWidget();
+        if(pending>0){
+            if(board.hasWidget(pending)){clearWidgetRequest();pending=-1;}
+            else if(widgets.manager.getAppWidgetInfo(pending)==null)cancelPending();
+            else{confirmWidget();return;}
+        }
         px=x;py=y;pageIndex=board.current;
         try{
             pending=widgets.host.allocateAppWidgetId();
-            if(widgets.manager.bindAppWidgetIdIfAllowed(pending,info.provider))configure();
+            persistWidget(BIND);widgetEvent("Выбран "+info.provider.flattenToShortString());
+            Bundle options=WidgetSizing.options(this,info,board.page().rows);
+            if(widgets.manager.bindAppWidgetIdIfAllowed(pending,info.provider,options))configure();
             else requestScreen(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,pending)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER,info.provider),BIND);
-        }catch(RuntimeException e){cancelPending();toast(this,"Android не разрешил добавление виджета");}
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER,info.provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS,options),BIND);
+        }catch(RuntimeException e){widgetEvent("Ошибка привязки "+e.getClass().getSimpleName());cancelPending();toast(this,"Android не разрешил добавление виджета");}
     }
-    void cancelDeferred(){
+    void resumeWidget(){
+        if(externalRequest>=0)return;
         SharedPreferences p=prefs(this);
-        widgets.release(p.getInt("clockId",-1));p.edit().remove("clockId").apply();
-    }
-    void resumeClock(){
-        if(pending>0||externalRequest>=0||CoverService.isCover(getWindowManager().getDefaultDisplay()))return;
-        SharedPreferences p=prefs(this);
-        int id=p.getInt("clockId",-1);
-        if(id<=0)return;
-        if(dialog!=null)dialog.dismiss();
-        pending=id;px=p.getInt("clockX",0);py=p.getInt("clockY",0);pageIndex=p.getInt("clockPage",0);
-        p.edit().remove("clockId").apply();
-        deck.edit=true;configure();
+        // Migrate old deferred Samsung configurations into the general widget flow.
+        if(p.getInt("adding",-1)<=0&&p.getInt("clockId",-1)>0){
+            pending=p.getInt("clockId",-1);px=p.getInt("clockX",0);py=p.getInt("clockY",0);pageIndex=p.getInt("clockPage",0);
+            persistWidget(DEFER);p.edit().remove("clockId").apply();
+        }
+        if(pending<=0)restoreWidget();
+        if(pending<=0)return;
+        if(board.hasWidget(pending)){clearWidgetRequest();pending=-1;return;}
+        if(widgetStage==DEFER && folded())return;
+        if(dialog!=null&&dialog.isShowing())return;
+        if(widgetStage==BIND||widgetStage==DEFER)configure();
+        else confirmWidget();
     }
     void restoreWidget(){
         SharedPreferences p=prefs(this);
         pending=p.getInt("adding",-1);px=p.getInt("addingX",0);py=p.getInt("addingY",0);
-        pageIndex=p.getInt("addingPage",board.current);
+        pageIndex=p.getInt("addingPage",board.current);widgetStage=p.getInt("addingStage",CONFIG);
     }
     void clearWidgetRequest(){
-        if(prefs(this).getInt("adding",-1)==pending)prefs(this).edit().remove("adding").apply();
+        if(prefs(this).getInt("adding",-1)==pending)prefs(this).edit().remove("adding").remove("addingX")
+            .remove("addingY").remove("addingPage").remove("addingStage").apply();
     }
-    void cancelPending(){clearWidgetRequest();widgets.release(pending);pending=-1;}
+    void cancelPending(){
+        if(pending<=0)return;
+        widgetEvent("Добавление завершено без сохранения");
+        clearWidgetRequest();
+        if(!board.hasWidget(pending))widgets.release(pending);
+        pending=-1;widgetStage=CONFIG;
+    }
     void confirmWidget(){
         if(pending<=0)return;
         if(widgets.manager.getAppWidgetInfo(pending)==null){
             cancelPending();toast(this,"Android не сохранил привязку виджета");return;
         }
-        Panel p=panel("Добавить виджет?").note("Настройка закрылась без подтверждения. Виджет привязан к FlipDeck.")
+        int id=pending;
+        Panel p=panel("Добавить виджет?").note("Настройка закрылась без подтверждения. Виджет привязан к FlipDeck; его содержимое может требовать настройки.")
             .option("Добавить",true,this::finishWidget).option("Отменить",this::cancelPending);
-        p.setOnCancelListener(v->cancelPending());p.show();
+        p.setOnDismissListener(v->{if(!destroying&&!p.chosen&&dialog==p&&pending==id)cancelPending();});
+        p.show();
     }
     void configure(){
         AppWidgetProviderInfo info=widgets.manager.getAppWidgetInfo(pending);
         if(info==null){cancelPending();toast(this,"Виджет недоступен");return;}
-        boolean samsung=SamsungClock.owns(info);
-        if(info.configure==null){
+        widgetEvent("Привязка подтверждена");
+        if(info.configure==null||(info.widgetFeatures&AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL)!=0){
             finishWidget();return;
         }
-        if(samsung && CoverService.isCover(getWindowManager().getDefaultDisplay())){
-            SharedPreferences p=prefs(this);
-            int old=p.getInt("clockId",-1);
-            if(old>0 && old!=pending)widgets.release(old);
-            p.edit().putInt("clockId",pending).putInt("clockX",px).putInt("clockY",py)
-                .putInt("clockPage",pageIndex).apply();
-            pending=-1;
-            Panel notice=panel("Настройка часов").note("Раскрой телефон и открой FlipDeck. Настройка Samsung продолжится на большом экране.")
-                .option("Отменить добавление",this::cancelDeferred);
-            notice.setCanceledOnTouchOutside(false);
-            notice.show();return;
+        if(folded()){
+            persistWidget(DEFER);int id=pending;pending=-1;
+            Panel notice=panel("Настройка виджета").note("Раскрой телефон и открой FlipDeck. Настройка продолжится на большом экране.")
+                .option("Отменить добавление",()->{restoreWidget();if(pending==id)cancelPending();});
+            notice.setCanceledOnTouchOutside(false);notice.show();return;
         }
-        // Some providers construct their first RemoteViews during configuration.
-        Bundle options=new Bundle();
-        int width=Math.min(6,info.targetCellWidth>0?info.targetCellWidth:4)*52;
-        int height=Math.min(7,info.targetCellHeight>0?info.targetCellHeight:2)*50;
-        options.putInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN);
-        options.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,width);
-        options.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,width);
-        options.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,height);
-        options.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,height);
-        try{widgets.manager.updateAppWidgetOptions(pending,options);}catch(RuntimeException ignored){}
-        prefs(this).edit().putInt("adding",pending).putInt("addingX",px).putInt("addingY",py)
-            .putInt("addingPage",pageIndex).apply();
+        Bundle options=WidgetSizing.options(this,info,board.page().rows);
+        try{widgets.manager.updateAppWidgetOptions(pending,options);}
+        catch(RuntimeException e){widgetEvent("Размеры не отправлены "+e.getClass().getSimpleName());}
+        persistWidget(CONFIG);widgetEvent("Открыта настройка");
         external(CONFIG);
         try{widgets.host.startAppWidgetConfigureActivityForResult(this,pending,0,CONFIG,null);}
         catch(RuntimeException e){
-            external(-1);
-            if((info.widgetFeatures&AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL)!=0)finishWidget();
-            else{cancelPending();toast(this,"Открой настройку виджета на большом экране");}
+            external(-1);widgetEvent("Не открылась настройка "+e.getClass().getSimpleName());
+            confirmWidget();
         }
     }
     void finishWidget(){
         AppWidgetProviderInfo info=widgets.manager.getAppWidgetInfo(pending);
         if(info==null){cancelPending();toast(this,"Виджет недоступен после настройки");return;}
+        if(board.hasWidget(pending)){clearWidgetRequest();pending=-1;return;}
         if(!board.go(pageIndex))board.add();
-        clearWidgetRequest();int id=pending;pending=-1;deck.edit=true;
-        float density=getResources().getDisplayMetrics().density;
-        int w=info.targetCellWidth>0?info.targetCellWidth:(int)Math.ceil(info.minWidth/(density*54));
-        int h=info.targetCellHeight>0?info.targetCellHeight:(int)Math.ceil(info.minHeight/(density*52));
-        if(SamsungClock.digital(info,getPackageManager())){w=3;h=2;}
+        int id=pending;deck.edit=true;
+        int[] size=WidgetSizing.initial(this,info,board.page().rows);
         String caption;
         try{caption=info.loadLabel(getPackageManager());}
         catch(RuntimeException e){caption=info.provider.getShortClassName();}
-        insert(Board.WIDGET,info.provider.flattenToString(),caption,id,px,py,w,h);
-        toast(this,"Виджет добавлен · экран "+(board.current+1));
+        insert(Board.WIDGET,info.provider.flattenToString(),caption,id,px,py,size[0],size[1]);
+        if(board.hasWidget(id)){
+            widgetEvent("Виджет сохранён на экране "+(board.current+1));
+            clearWidgetRequest();pending=-1;widgetStage=CONFIG;
+            toast(this,"Виджет добавлен · экран "+(board.current+1));
+        }else{cancelPending();toast(this,"Не удалось разместить виджет");}
     }
     void wallpaper(){
         panel("Обои").option("Системные на большом экране","system".equals(board.wall),()->setWall("system",""))
@@ -420,8 +444,12 @@ public final class MainActivity extends Activity implements Deck.Actions {
                 setWall(type.startsWith("video/")?"video":"image",uri.toString());
             }catch(RuntimeException e){toast(this,"Выбери файл в памяти телефона");}
         }
-        if(request==CONFIG&&pending<=0)restoreWidget();
+        if((request==BIND||request==CONFIG)&&pending<=0)restoreWidget();
         if((request==BIND||request==CONFIG)&&pending>0){
+            if(widgetStage!=request)return;
+            int returnedId=data==null?pending:data.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,pending);
+            widgetEvent("Результат "+request+" = "+result+" · id "+returnedId);
+            if(returnedId!=pending&&returnedId!=AppWidgetManager.INVALID_APPWIDGET_ID){confirmWidget();return;}
             if(request==CONFIG&&result!=RESULT_OK)confirmWidget();
             else if(result!=RESULT_OK)cancelPending();
             else if(request==BIND)configure();else finishWidget();
@@ -447,6 +475,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         panel("Диагностика").note(text.toString()).note("Служба  ·  "+(CoverService.running==null?"выключена":"активна"))
             .note("Последнее событие\n"+prefs(this).getString("last","Служба ещё не запускалась"))
             .note("Попытка показа\n"+prefs(this).getString("attempt","Дисплей пока не обнаружен"))
+            .note("Добавление виджетов\n"+prefs(this).getString("widgetDebug","Нет событий"))
             .option("Назад",true,this::overlay).show();
     }
     void requestOverlay(){

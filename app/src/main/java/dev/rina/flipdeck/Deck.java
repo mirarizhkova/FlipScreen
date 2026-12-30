@@ -89,7 +89,7 @@ final class Deck extends FrameLayout {
         float end=change?-direction*travel:0;
         if(change){
             int n=index()+direction;inbox=n<0;
-            if(!inbox){board.go(n);save(c,board);}
+            if(!inbox){board.go(n);savePage();}
             if(dots!=null)dots.invalidate();
         }
         settling=android.animation.ValueAnimator.ofFloat(start,end);
@@ -130,7 +130,17 @@ final class Deck extends FrameLayout {
     }
     void start(){live=true;widgets.start();wall.show(board);rebuild();}
     void pause(){removeCallbacks(warm);ready.clear();resetSwipe();layer.removeAllViews();currentView=null;grid=null;inbox=false;live=false;widgets.stop();wall.stop();}
-    void commit(){save(c,board);rebuild();}
+    // The overlay only navigates; it never replaces the editor's saved data.
+    void savePage(){
+        if(c instanceof MainActivity){save(c,board);return;}
+        Board latest=read(c);
+        if(latest.go(board.current))save(c,latest);
+    }
+    void commit(){
+        if(c instanceof MainActivity)save(c,board);
+        else savePage();
+        rebuild();
+    }
     boolean turn(int delta){
         if(currentView==null||settling!=null)return false;
         int n=index()+delta;
@@ -169,6 +179,10 @@ final class Deck extends FrameLayout {
         gy=Y+Math.round(H*(edit?.048f:.026f));
         gh=Math.round(H*(edit?.755f:.91f));
         gw=W-2*pad;gx=X+pad;travel=W;
+        if(!edit && !(c instanceof MainActivity)){
+            float density=c.getResources().getDisplayMetrics().density;
+            prefs(c).edit().putFloat("coverGridW",gw/density).putFloat("coverGridH",gh/density).apply();
+        }
         currentView=makePage(index());place(currentView);
         if(currentView instanceof Grid)grid=(Grid)currentView;
         int size=Math.min(Math.round(W*(edit?.106f:.087f)),dp(c,47));
