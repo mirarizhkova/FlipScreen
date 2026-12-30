@@ -88,6 +88,39 @@ public class OverlayTest {
             assertNotNull(service.deck);
         }finally{controller.destroy();}
     }
+    @Test public void unlockAlwaysStartsOnFirstGridPage(){
+        ServiceController<CoverService> controller=startCover();
+        try{
+            CoverService service=controller.get();
+            service.deck.board.add();
+            Ui.save(service,service.deck.board);
+            service.deck.commit();
+            assertEquals(1,service.deck.board.current);
+            service.menu();service.window.performClick();
+            assertEquals(1,service.deck.board.current);
+            service.receiver.onReceive(service,new Intent(Intent.ACTION_SCREEN_OFF));
+            assertNull(service.window);
+            service.receiver.onReceive(service,new Intent(Intent.ACTION_USER_PRESENT));
+            assertNotNull(service.deck);
+            assertEquals(0,service.deck.board.current);
+            assertFalse(service.deck.inbox);
+            assertEquals(2,service.deck.board.pages.size());
+        }finally{controller.destroy();}
+    }
+    @Test public void unlockFromNotificationsStartsOnFirstGridPage(){
+        ServiceController<CoverService> controller=startCover();
+        try{
+            CoverService service=controller.get();
+            service.deck.board.add();Ui.save(service,service.deck.board);
+            service.deck.board.go(0);Ui.save(service,service.deck.board);
+            service.deck.inbox=true;service.deck.rebuild();
+            service.receiver.onReceive(service,new Intent(Intent.ACTION_SCREEN_OFF));
+            service.receiver.onReceive(service,new Intent(Intent.ACTION_USER_PRESENT));
+            assertNotNull(service.deck);
+            assertEquals(0,service.deck.board.current);
+            assertFalse(service.deck.inbox);
+        }finally{controller.destroy();}
+    }
     @Test public void virtualCoverAndLock(){
         ShadowBuild.setManufacturer("samsung");ShadowBuild.setModel("SM-F741B");
         ShadowSettings.setCanDrawOverlays(true);
