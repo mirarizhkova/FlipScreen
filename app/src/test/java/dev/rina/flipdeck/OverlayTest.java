@@ -147,6 +147,48 @@ public class OverlayTest {
             assertFalse(service.deck.inbox);
         }finally{controller.destroy();}
     }
+    @Test public void coverDisplayRemovedAndRecreatedResetsNavigation(){
+        ServiceController<CoverService> controller=startCover();
+        try{
+            CoverService service=controller.get();
+            service.deck.board.add();Ui.save(service,service.deck.board);service.deck.commit();
+            assertEquals(1,service.deck.board.current);
+            int oldId=service.displayId;
+            // Folded displays can disappear/reappear without a global SCREEN_OFF.
+            service.onDisplayRemoved(oldId);
+            assertNull(service.window);
+            service.refresh();
+            assertNotNull(service.deck);
+            assertEquals(0,service.deck.board.current);
+            assertEquals(0,Ui.read(service).current);
+            assertEquals(2,service.deck.board.pages.size());
+        }finally{controller.destroy();}
+    }
+    @Test public void screenOnWithoutScreenOffOrUserPresentResetsNavigation(){
+        ServiceController<CoverService> controller=startCover();
+        try{
+            CoverService service=controller.get();
+            service.deck.board.add();Ui.save(service,service.deck.board);service.deck.commit();
+            assertEquals(1,service.deck.board.current);
+            // Samsung may signal wake without delivering the preceding off broadcast.
+            service.receiver.onReceive(service,new Intent(Intent.ACTION_SCREEN_ON));
+            assertNotNull(service.deck);
+            assertEquals(0,service.deck.board.current);
+            assertFalse(service.deck.inbox);
+        }finally{controller.destroy();}
+    }
+    @Test public void screenOnWithCollapsedHandleResetsNextGrid(){
+        ServiceController<CoverService> controller=startCover();
+        try{
+            CoverService service=controller.get();
+            service.deck.board.add();Ui.save(service,service.deck.board);service.deck.commit();
+            service.menu();assertNull(service.deck);
+            service.receiver.onReceive(service,new Intent(Intent.ACTION_SCREEN_ON));
+            if(service.deck==null)service.window.performClick();
+            assertNotNull(service.deck);
+            assertEquals(0,service.deck.board.current);
+        }finally{controller.destroy();}
+    }
     @Test public void virtualCoverAndLock(){
         ShadowBuild.setManufacturer("samsung");ShadowBuild.setModel("SM-F741B");
         ShadowSettings.setCanDrawOverlays(true);

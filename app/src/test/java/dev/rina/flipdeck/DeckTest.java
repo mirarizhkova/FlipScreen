@@ -130,6 +130,29 @@ public class DeckTest {
             }
         }
     }
+    @Test public void notificationPanelAndCardsUseGlobalRadius(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();a.deck.edit=false;
+            android.app.Notification n=new android.app.Notification();
+            n.extras.putCharSequence(android.app.Notification.EXTRA_TITLE,"Test notification");
+            n.extras.putCharSequence(android.app.Notification.EXTRA_TEXT,"Body");
+            android.service.notification.StatusBarNotification sbn=new android.service.notification.StatusBarNotification(
+                "test","test",9,null,10001,1,0,n,android.os.Process.myUserHandle(),123);
+            for(int radius:new int[]{0,12,48}){
+                a.board.radius=radius;
+                Inbox inbox=new Inbox(a.deck);inbox.card(sbn);
+                View card=inbox.list.getChildAt(0);
+                assertNotNull(card);
+                for(View view:new View[]{inbox,card}){
+                    view.layout(0,0,600,240);
+                    assertTrue(view.getClipToOutline());
+                    Outline outline=new Outline();
+                    view.getOutlineProvider().getOutline(view,outline);
+                    assertEquals(Ui.dp(a,radius),outline.getRadius(),.001f);
+                }
+            }
+        }
+    }
     @Test public void gridAndRadiusControlsSaveAndRestore(){
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctl.get();a.rows();
