@@ -42,14 +42,16 @@ public final class CoverService extends Service implements DisplayManager.Displa
     final Runnable collapse=()->{if(this.deck!=null)show(true);};
     final BroadcastReceiver receiver=new BroadcastReceiver(){
         public void onReceive(Context c,Intent intent){
-            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){
-                handler.removeCallbacks(check);resetOnNextOpen();detach();return;
-            }
+            String action=intent.getAction();
             handler.removeCallbacks(check);
-            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){
-                if(deck==null||deck.board.current!=0||deck.inbox){
-                    resetOnNextOpen();detach();
-                }else{startFirst=false;returnSmall=false;}
+            if(Intent.ACTION_SCREEN_OFF.equals(action)){
+                resetOnNextOpen("SCREEN_OFF");detach();return;
+            }
+            if(Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action)){
+                resetOnNextOpen(Intent.ACTION_SCREEN_ON.equals(action)?"SCREEN_ON":"USER_PRESENT");
+                // A cover wake can arrive without a prior SCREEN_OFF. Cancel stale
+                // navigation, including an in-flight swipe or collapsed launcher.
+                if(deck==null || deck.index()!=0 || deck.direction!=0 || deck.settling!=null)detach();
             }
             refresh();
         }
@@ -60,9 +62,18 @@ public final class CoverService extends Service implements DisplayManager.Displa
     View window;
     Deck deck;
     int displayId=-1;
+    // Track the cover itself even when an editor or native window owns the screen.
+    int coverId=-1;
     boolean returnSmall;
     private boolean startFirst=true;
-    void resetOnNextOpen(){startFirst=true;returnSmall=false;}
+    void resetOnNextOpen(String reason){
+        startFirst=true;returnSmall=false;
+        recordWake(this,reason);
+    }
+    static void recordWake(Context c,String reason){
+        android.util.Log.d("FlipDeck","Cover navigation: "+reason);
+        prefs(c).edit().putString("coverWake",reason).apply();
+    }
     String last="";
     static void activeActivity(Object token,int id){
         if(id>=0){activityOwner=token;visibleActivity=id;}
@@ -123,12 +134,20 @@ public final class CoverService extends Service implements DisplayManager.Displa
     public void onDisplayAdded(int id){schedule();}
     public void onDisplayChanged(int id){
         Display d=displays.getDisplay(id);
-        if(id==displayId&&d!=null&&isCover(d)&&d.getState()!=Display.STATE_ON){
-            resetOnNextOpen();detach();
+        if((id==displayId||id==coverId)&&(d==null||!isCover(d)||d.getState()!=Display.STATE_ON)){
+            resetOnNextOpen("Внешний дисплей выключен");
+            if(id==displayId)detach();
         }
         schedule();
     }
-    public void onDisplayRemoved(int id){if(id==displayId)detach();schedule();}
+    public void onDisplayRemoved(int id){
+        if(id==displayId||id==coverId){
+            resetOnNextOpen("Внешний дисплей отключён");
+            coverId=-1;
+            if(id==displayId)detach();
+        }
+        schedule();
+    }
     static boolean recognized(String make,String model,int w,int h){
         String m=model.toUpperCase(Locale.ROOT);
         if(!"samsung".equalsIgnoreCase(make)||!m.matches("SM-F(731|741|761|766|776).*"))return false;
@@ -145,17 +164,24 @@ public final class CoverService extends Service implements DisplayManager.Displa
     void refresh(){
         if(!Settings.canDrawOverlays(this)){detach();report("Нет разрешения на показ поверх окон");stopSelf();return;}
         if(!getSystemService(PowerManager.class).isInteractive()||getSystemService(KeyguardManager.class).isKeyguardLocked()){
-            resetOnNextOpen();detach();report("Ожидаю разблокировки");return;
+            if(!startFirst)resetOnNextOpen("Блокировка или сон");
+            detach();report("Ожидаю разблокировки");return;
         }
         if(!externalWindows.isEmpty()){
             detach();report("Ожидаю завершения настройки");return;
         }
         Display d=cover();
         if(d==null){
-            returnSmall=false;detach();report("Активный внешний дисплей не виден приложению");return;
+            if(!startFirst)resetOnNextOpen("Внешний дисплей недоступен");
+            coverId=-1;returnSmall=false;detach();report("Активный внешний дисплей не виден приложению");return;
         }
+        if(coverId>=0&&coverId!=d.getDisplayId())resetOnNextOpen("Внешний дисплей создан заново");
+        coverId=d.getDisplayId();
         if(visibleActivity>=0){detach();report("Открыт редактор FlipDeck");return;}
-        if(window!=null&&displayId==d.getDisplayId())return;
+        if(window!=null&&displayId==d.getDisplayId()){
+            if(startFirst&&deck!=null){deck.firstGridPage();startFirst=false;}
+            return;
+        }
         detach();displayId=d.getDisplayId();
         try{
             screen=createDisplayContext(d).createWindowContext(TYPE_APPLICATION_OVERLAY,null);
@@ -232,6 +258,11 @@ public final class CoverService extends Service implements DisplayManager.Displa
     }
     public void menu(){show(true);}
     public void pages(){if(deck!=null&&deck.settling==null&&!deck.turn(1)){deck.board.go(0);deck.commit();}}
+    @Override public void windowReappeared(Deck showing){
+        if(deck!=showing||window!=showing)return;
+        resetOnNextOpen("Окно внешнего экрана снова видно");
+        refresh();
+    }
     public void widgetTapped(){/* Widget buttons (e.g. play/pause) must keep the deck visible. */}
     public void add(int x,int y){edit();}
     public void rows(){edit();}

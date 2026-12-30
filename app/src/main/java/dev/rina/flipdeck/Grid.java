@@ -76,13 +76,7 @@ final class Grid extends FrameLayout {
             // Clip the whole hosted widget, including square or mismatched
             // backgrounds, independently of provider RemoteViews updates.
             FrameLayout card=new FrameLayout(c);
-            card.setOutlineProvider(new ViewOutlineProvider(){
-                @Override public void getOutline(View view,Outline outline){
-                    float radius=Math.min(dp(c,deck.board.radius),Math.min(view.getWidth(),view.getHeight())/2f);
-                    outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),radius);
-                }
-            });
-            card.setClipToOutline(true);
+            cardOutline(card,deck.board);
             card.addView(v,new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT));
             v=card;
         }

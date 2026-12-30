@@ -24,7 +24,8 @@ final class Inbox extends LinearLayout {
     Inbox(Deck deck){
         super(deck.c);this.deck=deck;c=deck.c;
         slop=ViewConfiguration.get(c).getScaledTouchSlop();
-        setOrientation(VERTICAL);setBackground(glass(c,0xee20283a,20));
+        setOrientation(VERTICAL);setBackground(glass(c,0xee20283a,deck.board.radius));
+        cardOutline(this,deck.board);
         int p=dp(c,8);setPadding(p,p,p,p);
         LinearLayout row=new LinearLayout(c);row.setGravity(Gravity.CENTER_VERTICAL);
         title=label(c,"Уведомления",15,WHITE);title.setGravity(Gravity.CENTER_VERTICAL);
@@ -81,7 +82,8 @@ final class Inbox extends LinearLayout {
         String app=n.getPackageName();
         try{app=c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(app,0)).toString();}
         catch(Exception ignored){}
-        LinearLayout row=new LinearLayout(c);row.setBackground(glass(c,0x15ffffff,15));
+        LinearLayout row=new LinearLayout(c);row.setBackground(glass(c,0x15ffffff,deck.board.radius));
+        cardOutline(row,deck.board);
         int p=dp(c,9);row.setPadding(p,p,0,p);
         ImageView icon=new ImageView(c);
         try{icon.setImageDrawable(m.getSmallIcon().loadDrawable(c));icon.setColorFilter(SKY);}catch(Exception ignored){}

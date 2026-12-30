@@ -29,6 +29,23 @@ public final class MainActivity extends Activity implements Deck.Actions {
     int widgetStage=CONFIG;
     final Object externalToken=new Object();
     int externalRequest=-1;
+    boolean coverWakePending;
+    final BroadcastReceiver coverWake=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent intent){
+            if(!folded())return;
+            coverWakePending=true;
+            if(!Intent.ACTION_SCREEN_OFF.equals(intent.getAction()))resumeCoverPage(intent.getAction());
+        }
+    };
+    void resumeCoverPage(String reason){
+        if(deck==null||!deck.live||deck.edit||!folded())return;
+        coverWakePending=false;
+        deck.firstGridPage();
+        CoverService.recordWake(this,"Приложение · "+reason);
+    }
+    @Override public void windowReappeared(Deck showing){
+        if(showing==deck)resumeCoverPage("Окно снова видно");
+    }
     void external(int code){
         externalRequest=code;
         CoverService.externalWindow(externalToken,code>=0);
@@ -57,6 +74,9 @@ public final class MainActivity extends Activity implements Deck.Actions {
             deck.edit=state.getBoolean("edit");awaitingOverlay=state.getBoolean("overlay");
         }
         setContentView(deck);
+        IntentFilter wake=new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        wake.addAction(Intent.ACTION_SCREEN_ON);wake.addAction(Intent.ACTION_USER_PRESENT);
+        registerReceiver(coverWake,wake);
         if(getWindow().getInsetsController()!=null)getWindow().getInsetsController().show(WindowInsets.Type.statusBars());
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::back);
@@ -82,9 +102,13 @@ public final class MainActivity extends Activity implements Deck.Actions {
         Display d=getWindowManager().getDefaultDisplay();
         CoverService.activeActivity(externalToken,d==null?0:d.getDisplayId());
         deck.start();
+        // Direct cover launch uses the Activity, not the overlay service.
+        // On a fresh visible session, show the first grid; editing keeps its location.
+        resumeCoverPage("Открытие внешнего экрана");
     }
     @Override protected void onResume(){
         super.onResume();
+        if(coverWakePending)resumeCoverPage("Возобновление");
         resumeWidget();
         if(awaitingOverlay){
             awaitingOverlay=false;
@@ -98,6 +122,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         destroying=true;
         if(dialog!=null)dialog.dismiss();if(isFinishing()&&pending>0&&widgetStage!=DEFER)cancelPending();
         external(-1);
+        unregisterReceiver(coverWake);
         super.onDestroy();
     }
     @Override public void onSaveInstanceState(Bundle out){
@@ -526,6 +551,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         panel("Диагностика").note(text.toString()).note("Служба  ·  "+(CoverService.running==null?"выключена":"активна"))
             .note("Последнее событие\n"+prefs(this).getString("last","Служба ещё не запускалась"))
             .note("Попытка показа\n"+prefs(this).getString("attempt","Дисплей пока не обнаружен"))
+            .note("Возврат на первый экран\n"+prefs(this).getString("coverWake","Нет событий"))
             .note("Добавление виджетов\n"+prefs(this).getString("widgetDebug","Нет событий"))
             .option("Назад",true,this::overlay).show();
     }
