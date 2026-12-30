@@ -65,7 +65,7 @@ public class DeckTest {
                 g.layout(0,0,wh[0],wh[1]);
                 View A=g.findViewWithTag(items[0]),B=g.findViewWithTag(items[1]),
                      C=g.findViewWithTag(items[2]),D=g.findViewWithTag(items[3]);
-                int gap=Ui.dp(a,8);
+                int gap=Math.round(Math.min(wh[0]/6,wh[1]/5)*.15f);
                 assertEquals(gap,B.getLeft()-A.getRight());
                 assertEquals(gap,C.getLeft()-A.getRight());
                 assertEquals(gap,C.getTop()-B.getBottom());
@@ -91,6 +91,41 @@ public class DeckTest {
                     float radius=Math.min(Ui.dp(a,24),Math.min(v.getWidth(),v.getHeight())/2f);
                     assertEquals(radius,o.getRadius(),.001f);
                     Rect r=new Rect();assertTrue(o.getRect(r));assertEquals(new Rect(0,0,v.getWidth(),v.getHeight()),r);
+                }
+            }
+        }
+    }
+    @Test public void gridHasSquareCellsAndIconsScaleWithDensity(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();a.deck.edit=false;
+            Board large=Board.decode("{\"schema\":2,\"pages\":[{\"cols\":2,\"rows\":3,\"items\":[]}]}");
+            Board small=Board.decode("{\"schema\":2,\"pages\":[{\"cols\":6,\"rows\":6,\"items\":[]}]}");
+            Grid g=new Grid(a.deck,641,547,large.page());
+            Grid h=new Grid(a.deck,641,547,small.page());
+            assertEquals(182,g.cw,.001);assertEquals(182,g.ch,.001);
+            assertEquals(91,h.cw,.001);assertEquals(91,h.ch,.001);
+            assertTrue(g.side()>h.side());
+            assertEquals(0,g.cellX(139));assertEquals(1,g.cellX(321));assertEquals(-1,g.cellX(0));
+            assertEquals(0,g.cellY(1));assertEquals(2,g.cellY(500));
+        }
+    }
+    @Test public void savedGlobalRadiusAppliesToAllPages(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();a.deck.edit=false;
+            for(int radius:new int[]{0,12,36}){
+                Board b=Board.decode("{\"schema\":2,\"radius\":"+radius+",\"pages\":[{\"cols\":3,\"rows\":3,\"items\":[]},{\"cols\":4,\"rows\":3,\"items\":[]}]}");
+                a.board.replaceWith(b);
+                for(Board.Page p:a.board.pages){
+                    Board.Item item=new Board.Item(Board.POWER,"","Заряд",-1,0,0,2,2);
+                    assertTrue(p.place(item,0,0,2,2,true));
+                    Grid g=new Grid(a.deck,641,547,p);
+                    g.measure(View.MeasureSpec.makeMeasureSpec(641,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(547,View.MeasureSpec.EXACTLY));
+                    g.layout(0,0,641,547);
+                    View v=g.findViewWithTag(item);Outline o=new Outline();
+                    v.getOutlineProvider().getOutline(v,o);
+                    assertEquals(Ui.dp(a,radius),o.getRadius(),.001);
+                    assertTrue(v.getClipToOutline());
                 }
             }
         }
