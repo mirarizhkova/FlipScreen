@@ -42,9 +42,14 @@ public final class CoverService extends Service implements DisplayManager.Displa
     final BroadcastReceiver receiver=new BroadcastReceiver(){
         public void onReceive(Context c,Intent intent){
             if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){
-                handler.removeCallbacks(check);returnSmall=false;detach();return;
+                handler.removeCallbacks(check);resetOnNextOpen();detach();return;
             }
             handler.removeCallbacks(check);
+            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){
+                if(deck==null||deck.board.current!=0||deck.inbox){
+                    resetOnNextOpen();detach();
+                }else{startFirst=false;returnSmall=false;}
+            }
             refresh();
         }
     };
@@ -55,6 +60,8 @@ public final class CoverService extends Service implements DisplayManager.Displa
     Deck deck;
     int displayId=-1;
     boolean returnSmall;
+    private boolean startFirst=true;
+    void resetOnNextOpen(){startFirst=true;returnSmall=false;}
     String last="";
     static void activeActivity(Object token,int id){
         if(id>=0){activityOwner=token;visibleActivity=id;}
@@ -113,7 +120,13 @@ public final class CoverService extends Service implements DisplayManager.Displa
     }
     void schedule(){if(!handler.hasCallbacks(check))handler.post(check);}
     public void onDisplayAdded(int id){schedule();}
-    public void onDisplayChanged(int id){schedule();}
+    public void onDisplayChanged(int id){
+        Display d=displays.getDisplay(id);
+        if(id==displayId&&d!=null&&isCover(d)&&d.getState()!=Display.STATE_ON){
+            resetOnNextOpen();detach();
+        }
+        schedule();
+    }
     public void onDisplayRemoved(int id){if(id==displayId)detach();schedule();}
     static boolean recognized(String make,String model,int w,int h){
         String m=model.toUpperCase(Locale.ROOT);
@@ -131,7 +144,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
     void refresh(){
         if(!Settings.canDrawOverlays(this)){detach();report("Нет разрешения на показ поверх окон");stopSelf();return;}
         if(!getSystemService(PowerManager.class).isInteractive()||getSystemService(KeyguardManager.class).isKeyguardLocked()){
-            detach();report("Ожидаю разблокировки");return;
+            resetOnNextOpen();detach();report("Ожидаю разблокировки");return;
         }
         if(!externalWindows.isEmpty()){
             detach();report("Ожидаю завершения настройки");return;
@@ -179,10 +192,13 @@ public final class CoverService extends Service implements DisplayManager.Displa
                 params.setFitInsetsTypes(0);
                 params.layoutInDisplayCutoutMode=LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
                 params.systemUiVisibility=View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-                deck=new Deck(screen,read(screen),new Widgets(screen),this);window=deck;
+                Board layout=read(screen);
+                if(startFirst){layout.go(0);save(screen,layout);}
+                deck=new Deck(screen,layout,new Widgets(screen),this);window=deck;
                 deck.start();
             }
             wm.addView(window,params);
+            if(!small)startFirst=false;
             report(small?"Свёрнуто · удерживай кнопку для выхода":"Сетка открыта · нажми слева, чтобы свернуть");
         }catch(RuntimeException e){unavailable(e);}
     }

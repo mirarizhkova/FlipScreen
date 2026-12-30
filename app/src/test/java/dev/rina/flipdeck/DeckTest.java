@@ -49,6 +49,21 @@ public class DeckTest {
             assertEquals(two.getScaleX(),two.getScaleY(),.001f);
         }
     }
+    @Test public void statusReportsActualBatteryAndAirplaneMode(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();
+            Shadows.shadowOf(a.getSystemService(BatteryManager.class)).setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY,73);
+            android.provider.Settings.Global.putInt(a.getContentResolver(),android.provider.Settings.Global.AIRPLANE_MODE_ON,1);
+            Status status=new Status(a);
+            status.refresh();
+            String description=String.valueOf(status.getContentDescription());
+            assertTrue(description,description.contains("73%"));
+            assertTrue(description,description.contains("Авиарежим"));
+            android.provider.Settings.Global.putInt(a.getContentResolver(),android.provider.Settings.Global.AIRPLANE_MODE_ON,0);
+            status.refresh();
+            assertFalse(String.valueOf(status.getContentDescription()).contains("Авиарежим"));
+        }
+    }
     @Test public void fullBleedBehindNavigation(){
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
             Deck d=ctl.get().deck;d.bottom=66;layout(d,748,720);
