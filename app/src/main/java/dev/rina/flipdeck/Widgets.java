@@ -66,6 +66,6 @@ final class Widgets {
             }
         }catch(RuntimeException e){android.util.Log.w("FlipDeck","Widget view "+i.widgetId,e);}
         TextView t=Ui.label(c,i.label+"\nДобавь заново",11,Ui.WHITE);
-        t.setBackground(Ui.glass(c,0xBB23334A,Grid.WIDGET_RADIUS_DP));return t;
+        t.setBackground(Ui.glass(c,0xBB23334A,0));return t;
     }
 }

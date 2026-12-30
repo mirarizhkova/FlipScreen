@@ -65,7 +65,7 @@ public class DeckTest {
                 g.layout(0,0,wh[0],wh[1]);
                 View A=g.findViewWithTag(items[0]),B=g.findViewWithTag(items[1]),
                      C=g.findViewWithTag(items[2]),D=g.findViewWithTag(items[3]);
-                int gap=Ui.dp(a,8);
+                int gap=Math.round(Math.min(wh[0]/6,wh[1]/5)*.15f);
                 assertEquals(gap,B.getLeft()-A.getRight());
                 assertEquals(gap,C.getLeft()-A.getRight());
                 assertEquals(gap,C.getTop()-B.getBottom());
@@ -93,6 +93,72 @@ public class DeckTest {
                     Rect r=new Rect();assertTrue(o.getRect(r));assertEquals(new Rect(0,0,v.getWidth(),v.getHeight()),r);
                 }
             }
+        }
+    }
+    @Test public void gridHasSquareCellsAndIconsScaleWithDensity(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();a.deck.edit=false;
+            Board large=Board.decode("{\"schema\":2,\"pages\":[{\"cols\":2,\"rows\":3,\"items\":[]}]}");
+            Board small=Board.decode("{\"schema\":2,\"pages\":[{\"cols\":6,\"rows\":6,\"items\":[]}]}");
+            Grid g=new Grid(a.deck,641,547,large.page());
+            Grid h=new Grid(a.deck,641,547,small.page());
+            assertEquals(182,g.cw,.001);assertEquals(182,g.ch,.001);
+            assertEquals(91,h.cw,.001);assertEquals(91,h.ch,.001);
+            assertTrue(g.side()>h.side());
+            assertEquals(0,g.cellX(139));assertEquals(1,g.cellX(321));assertEquals(-1,g.cellX(0));
+            assertEquals(0,g.cellY(1));assertEquals(2,g.cellY(500));
+        }
+    }
+    @Test public void savedGlobalRadiusAppliesToAllPages(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();a.deck.edit=false;
+            for(int radius:new int[]{0,12,36}){
+                Board b=Board.decode("{\"schema\":2,\"radius\":"+radius+",\"pages\":[{\"cols\":3,\"rows\":3,\"items\":[]},{\"cols\":4,\"rows\":3,\"items\":[]}]}");
+                a.board.replaceWith(b);
+                for(Board.Page p:a.board.pages){
+                    Board.Item item=new Board.Item(Board.POWER,"","Заряд",-1,0,0,2,2);
+                    assertTrue(p.place(item,0,0,2,2,true));
+                    Grid g=new Grid(a.deck,641,547,p);
+                    g.measure(View.MeasureSpec.makeMeasureSpec(641,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(547,View.MeasureSpec.EXACTLY));
+                    g.layout(0,0,641,547);
+                    View v=g.findViewWithTag(item);Outline o=new Outline();
+                    v.getOutlineProvider().getOutline(v,o);
+                    assertEquals(Ui.dp(a,radius),o.getRadius(),.001);
+                    assertTrue(v.getClipToOutline());
+                }
+            }
+        }
+    }
+    @Test public void gridAndRadiusControlsSaveAndRestore(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();a.rows();
+            LinearLayout body=a.dialog.body;
+            ((SeekBar)((LinearLayout)body.getChildAt(1)).getChildAt(1)).setProgress(4);
+            ((SeekBar)((LinearLayout)body.getChildAt(2)).getChildAt(1)).setProgress(3);
+            body.getChildAt(3).performClick();
+            assertEquals(4,Ui.read(a).page().cols);assertEquals(3,Ui.read(a).page().rows);
+            a.roundness();body=a.dialog.body;
+            ((SeekBar)((LinearLayout)body.getChildAt(1)).getChildAt(1)).setProgress(12);
+            body.getChildAt(3).performClick();
+            assertEquals(12,Ui.read(a).radius);
+            a.board.add();a.deck.commit();
+            ctl.recreate();MainActivity restored=ctl.get();
+            assertEquals(12,restored.board.radius);
+            assertEquals(2,restored.board.pages.size());
+            assertEquals(4,restored.board.page().cols);assertEquals(3,restored.board.page().rows);
+        }
+    }
+    @Test public void providerSizingRespectsNarrowGrid(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();
+            Ui.prefs(a).edit().putFloat("coverGridW",300).putFloat("coverGridH",240).apply();
+            android.appwidget.AppWidgetProviderInfo p=new android.appwidget.AppWidgetProviderInfo();
+            p.targetCellWidth=6;p.targetCellHeight=5;
+            assertArrayEquals(new int[]{2,3},WidgetSizing.initial(a,p,2,3));
+            Bundle opts=WidgetSizing.options(a,p,2,3);
+            assertEquals(148,opts.getInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH));
+            assertEquals(228,opts.getInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT));
         }
     }
     @Test public void statusReportsActualBatteryAndAirplaneMode(){

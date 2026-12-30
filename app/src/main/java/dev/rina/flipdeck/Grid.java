@@ -9,13 +9,14 @@ import android.widget.*;
 import static dev.rina.flipdeck.Ui.*;
 
 final class Grid extends FrameLayout {
-    static final int WIDGET_GAP_DP=8,WIDGET_RADIUS_DP=24;
+    static final float GAP_FRACTION=.15f;
     final Deck deck;
     final Board.Page page;
     final boolean edit;
     final Context c;
     final int width,height;
     final float cw,ch;
+    final int cell,ox,oy,gap;
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     final int threshold;
     float startX,startY;
@@ -28,28 +29,26 @@ final class Grid extends FrameLayout {
 
     Grid(Deck d,int w,int h,Board.Page source){
         super(d.getContext());c=getContext();deck=d;width=w;height=h;
-        edit=d.edit;page=source;cw=w/(float)Board.COLS;ch=h/(float)page.rows;
+        edit=d.edit;page=source;
+        cell=Math.max(1,Math.min(w/page.cols,h/page.rows));cw=ch=cell;
+        ox=(w-cell*page.cols)/2;oy=(h-cell*page.rows)/2;
+        gap=Math.min(cell-1,Math.round(cell*GAP_FRACTION));
         threshold=ViewConfiguration.get(c).getScaledTouchSlop();
         setWillNotDraw(false);setClipChildren(false);
         if(edit)setBackground(glass(c,0x0CFFFFFF,18));
         for(Board.Item i:page.items)tile(i);
     }
-    int cellX(float x){return (int)Math.floor(x/cw);}
-    int cellY(float y){return (int)Math.floor(y/ch);}
-    int side(){return Math.round(Math.min(cw,ch)*(edit?.73f:.76f));}
+    int cellX(float x){return (int)Math.floor((x-ox)/cw);}
+    int cellY(float y){return (int)Math.floor((y-oy)/ch);}
+    int side(){return cell-gap;}
+    boolean inside(int x,int y){return x>=0&&y>=0&&x<page.cols&&y<page.rows;}
     void tile(Board.Item i){
-        int w,h,x,y;
+        // The same square pitch and proportional gap apply on both axes.
+        int before=gap/2;
+        int x=ox+i.x*cell+before,y=oy+i.y*cell+before;
+        int w=i.w*cell-gap,h=i.h*cell-gap;
         if(i.isApp()){
-            w=h=side();
-            x=Math.round((i.x+i.w/2f)*cw-w/2f);y=Math.round((i.y+i.h/2f)*ch-h/2f);
-        }else{
-            // Shared rounded cell edges: adjacent widgets always leave the same
-            // pixel gap, even if a cell is a fractional number of pixels wide.
-            int gap=Math.min(dp(c,WIDGET_GAP_DP),Math.max(0,(int)Math.min(cw,ch)-1));
-            int before=gap/2,after=gap-before;
-            x=Math.round(i.x*cw)+before;y=Math.round(i.y*ch)+before;
-            w=Math.round((i.x+i.w)*cw)-after-x;
-            h=Math.round((i.y+i.h)*ch)-after-y;
+            x+=(w-side())/2;y+=(h-side())/2;w=h=side();
         }
         View v;
         if(i.isApp()){
@@ -71,7 +70,7 @@ final class Grid extends FrameLayout {
             };
             t.setText(Status.battery(c));t.setTextColor(0xFFD4FFE4);t.setGravity(Gravity.CENTER);t.setPadding(dp(c,4),0,dp(c,4),0);
             t.setAutoSizeTextTypeUniformWithConfiguration(9,40,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            t.setBackground(glass(c,0xAD103B38,WIDGET_RADIUS_DP));v=t;
+            t.setBackground(glass(c,0xAD103B38,0));v=t;
         }else v=deck.widgets.view(c,i,w,h);
         if(!i.isApp()&&!Board.CLOCK.equals(i.type)){
             // Clip the whole hosted widget, including square or mismatched
@@ -79,7 +78,7 @@ final class Grid extends FrameLayout {
             FrameLayout card=new FrameLayout(c);
             card.setOutlineProvider(new ViewOutlineProvider(){
                 @Override public void getOutline(View view,Outline outline){
-                    float radius=Math.min(dp(c,WIDGET_RADIUS_DP),Math.min(view.getWidth(),view.getHeight())/2f);
+                    float radius=Math.min(dp(c,deck.board.radius),Math.min(view.getWidth(),view.getHeight())/2f);
                     outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),radius);
                 }
             });
@@ -94,9 +93,9 @@ final class Grid extends FrameLayout {
     @Override protected void onDraw(Canvas canvas){
         if(!edit)return;
         int s=side();float r=s*.28f;
-        for(int y=0;y<page.rows;y++)for(int x=0;x<Board.COLS;x++){
+        for(int y=0;y<page.rows;y++)for(int x=0;x<page.cols;x++){
             if(page.at(x,y)!=null)continue;
-            float cx=(x+.5f)*cw,cy=(y+.5f)*ch;
+            float cx=ox+(x+.5f)*cw,cy=oy+(y+.5f)*ch;
             paint.setColor(0x28213346);
             canvas.drawRoundRect(cx-s*.5f,cy-s*.5f,cx+s*.5f,cy+s*.5f,r,r,paint);
             paint.setColor(0xEAFFFFFF);paint.setStrokeWidth(Math.max(1.7f,dp(c,1)));
@@ -109,7 +108,7 @@ final class Grid extends FrameLayout {
         if(!edit)return;
         if(dragging){
             paint.setColor(page.fits(hit,dragX,dragY,hit.w,hit.h)?0x663FFFB8:0x66FF674A);
-            canvas.drawRoundRect(cw*dragX,ch*dragY,cw*(dragX+hit.w),ch*(dragY+hit.h),12,12,paint);
+            canvas.drawRoundRect(ox+cw*dragX,oy+ch*dragY,ox+cw*(dragX+hit.w),oy+ch*(dragY+hit.h),12,12,paint);
         }
         for(Board.Item i:page.items){
             if(i==hit&&dragging)continue;
@@ -121,8 +120,8 @@ final class Grid extends FrameLayout {
         }
     }
     float badgeRadius(){return Math.min(dp(c,7),Math.min(cw,ch)*.145f);}
-    float badgeX(Board.Item i){return (i.x+i.w)*cw-badgeRadius();}
-    float badgeY(Board.Item i){return i.y*ch+badgeRadius();}
+    float badgeX(Board.Item i){return ox+(i.x+i.w)*cw-badgeRadius();}
+    float badgeY(Board.Item i){return oy+i.y*ch+badgeRadius();}
     boolean badge(Board.Item i,float x,float y){return Math.hypot(x-badgeX(i),y-badgeY(i))<badgeRadius()*1.55f;}
     void holdCell(){
         held=true;performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -166,7 +165,7 @@ final class Grid extends FrameLayout {
                 else{dragging=false;invalidate();}
             }else if(ok&&Math.hypot(dx,dy)<threshold*1.6){
                 if(edit){
-                    if(hit==null)deck.actions.add(x0,y0);
+                    if(hit==null){if(inside(x0,y0))deck.actions.add(x0,y0);}
                     else if(badge(hit,x,y))deck.actions.remove(hit);
                     else deck.actions.item(hit);
                 }else if(hit==null && page.items.isEmpty())deck.actions.edit();
