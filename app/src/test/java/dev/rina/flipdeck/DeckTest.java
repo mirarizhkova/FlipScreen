@@ -40,7 +40,7 @@ public class DeckTest {
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctl.get();a.add(0,0);
             assertEquals(3,a.dialog.body.getChildCount());
-            assertEquals("Часы Samsung",((TextView)a.dialog.body.getChildAt(2)).getText().toString());
+            assertEquals("Часы",((TextView)a.dialog.body.getChildAt(2)).getText().toString());
             a.dialog.dismiss();
             View one=new View(a),two=new View(a);
             SamsungClock.fit(a,one,212,90,224,100);
@@ -100,6 +100,44 @@ public class DeckTest {
             a.dialog.body.getChildAt(1).performClick();
             assertEquals(42,Ui.read(a).page().at(1,0).widgetId);
             assertFalse(Ui.prefs(a).contains("adding"));
+        }
+    }
+    @Test public void dismissingWidgetConfirmationReleasesPendingRequest(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();
+            android.appwidget.AppWidgetProviderInfo provider=new android.appwidget.AppWidgetProviderInfo();
+            provider.provider=new android.content.ComponentName("dev.test","dev.test.Player");
+            org.robolectric.shadows.ShadowAppWidgetManager m=Shadows.shadowOf(a.widgets.manager);
+            m.addInstalledProvider(provider);m.bindAppWidgetId(42,provider.provider);
+            Ui.prefs(a).edit().putInt("adding",42).apply();
+            a.onActivityResult(MainActivity.CONFIG,android.app.Activity.RESULT_CANCELED,null);
+            assertTrue(a.dialog.isShowing());
+            a.dialog.dismiss();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(-1,a.pending);
+            assertFalse(Ui.prefs(a).contains("adding"));
+        }
+    }
+    @Test public void newEditorIntentReloadsWholeBoard(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();
+            Board saved=Ui.read(a);
+            saved.page().place(new Board.Item(Board.APP,"dev.test/.Demo","Demo",-1,0,0,1,1),0,0,1,1,true);
+            Ui.save(a,saved);
+            a.onNewIntent(new android.content.Intent(CoverService.EDIT));
+            assertNotNull(a.board.page().at(0,0));
+            assertEquals("Demo",a.board.page().at(0,0).label);
+        }
+    }
+    @Test public void widgetHostsShareOneOwner(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();Widgets other=new Widgets(a);
+            assertSame(a.widgets.host,other.host);
+            other.start();
+            assertFalse(a.widgets.listening);
+            a.widgets.stop();
+            assertTrue(other.listening);
+            other.stop();
         }
     }
     @Test public void inboxSwipeAndReturn(){

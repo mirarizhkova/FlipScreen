@@ -78,6 +78,16 @@ public class OverlayTest {
             assertTrue(service.window instanceof Ui.Handle);
         }finally{controller.destroy();}
     }
+    @Test public void widgetMediaControlsKeepOverlayVisible(){
+        ServiceController<CoverService> controller=startCover();
+        try{
+            CoverService service=controller.get();
+            assertNotNull(service.deck);
+            service.widgetTapped();
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
+            assertNotNull(service.deck);
+        }finally{controller.destroy();}
+    }
     @Test public void virtualCoverAndLock(){
         ShadowBuild.setManufacturer("samsung");ShadowBuild.setModel("SM-F741B");
         ShadowSettings.setCanDrawOverlays(true);
