@@ -17,7 +17,7 @@ import java.util.Locale;
 import static dev.rina.flipdeck.Ui.*;
 
 public final class MainActivity extends Activity implements Deck.Actions {
-    static final int WALL=80,BIND=81,CONFIG=82,WINDOW=83,NOTIFY=84,DEFER=88;
+    static final int WALL=80,BIND=81,CONFIG=82,WINDOW=83,NOTIFY=84,DEFER=88,STATUS_PERMISSION=89;
     Board board;
     Deck deck;
     Widgets widgets;
@@ -118,6 +118,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         panel("FlipDeck").option(deck.edit?"Завершить правку":"Изменить сетку",true,()->{deck.edit=!deck.edit;deck.commit();})
             .option(mode,this::overlay)
             .option("Доступ к уведомлениям",this::noticeSettings)
+            .option("Строка состояния",this::statusSettings)
             .option("Начальный экран",this::nativeSettings)
             .option("Обои",this::wallpaper)
             .option("Экраны",this::pages)
@@ -133,6 +134,24 @@ public final class MainActivity extends Activity implements Deck.Actions {
                 try{requestScreen(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),86);}
                 catch(RuntimeException e){toast(this,"Найди доступ к уведомлениям в настройках Android");}
             }).show();
+    }
+    void statusSettings(){
+        ArrayList<String> missing=new ArrayList<>();
+        if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)
+            missing.add(Manifest.permission.READ_PHONE_STATE);
+        if(checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)
+            missing.add(Manifest.permission.BLUETOOTH_CONNECT);
+        Panel p=panel("Строка состояния")
+            .note("Время, заряд, Wi-Fi, VPN, авиарежим, будильник, звук, NFC и энергосбережение показываются автоматически. Значки уведомлений доступны с разрешением на уведомления.")
+            .note("Для уровня сигнала SIM и типа мобильной сети Android может запросить доступ к состоянию телефона; для Bluetooth — доступ к устройствам поблизости. FlipDeck не читает номера, звонки или содержимое устройств.");
+        if(!missing.isEmpty())p.option("Разрешить индикаторы сети и Bluetooth",true,()->{
+            if(folded()){toast(this,"Раскрой телефон для разрешений");return;}
+            external(STATUS_PERMISSION);
+            try{requestPermissions(missing.toArray(new String[0]),STATUS_PERMISSION);}
+            catch(RuntimeException e){external(-1);toast(this,"Открой разрешения FlipDeck в настройках");}
+        });
+        else p.note("Разрешения на индикаторы предоставлены.");
+        p.option("Готово",()->{}).show();
     }
     void nativeSettings(){
         if(folded()){toast(this,"Открой этот пункт на раскрытом телефоне");return;}
@@ -493,6 +512,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==NOTIFY)enable();
+        if(code==STATUS_PERMISSION){external(-1);deck.rebuild();}
     }
     void enable(){
         try{
