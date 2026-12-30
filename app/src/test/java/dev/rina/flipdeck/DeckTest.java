@@ -81,14 +81,17 @@ public class DeckTest {
             Board.Item power=new Board.Item(Board.POWER,"","A",-1,0,0,3,2);
             Board.Item widget=new Board.Item(Board.WIDGET,"","B",-1,3,0,3,1);
             assertTrue(p.place(power,0,0,3,2,true));assertTrue(p.place(widget,3,0,3,1,true));
-            Grid g=new Grid(a.deck,641,547,p);
-            g.measure(View.MeasureSpec.makeMeasureSpec(641,View.MeasureSpec.EXACTLY),
-                      View.MeasureSpec.makeMeasureSpec(547,View.MeasureSpec.EXACTLY));g.layout(0,0,641,547);
-            for(Board.Item item:new Board.Item[]{power,widget}){
-                View v=g.findViewWithTag(item);Outline o=new Outline();
-                assertTrue(v.getClipToOutline());v.getOutlineProvider().getOutline(v,o);
-                assertEquals(Ui.dp(a,24),o.getRadius(),.001f);
-                Rect r=new Rect();assertTrue(o.getRect(r));assertEquals(new Rect(0,0,v.getWidth(),v.getHeight()),r);
+            for(int height:new int[]{547,641}){
+                Grid g=new Grid(a.deck,641,height,p);
+                g.measure(View.MeasureSpec.makeMeasureSpec(641,View.MeasureSpec.EXACTLY),
+                          View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));g.layout(0,0,641,height);
+                for(Board.Item item:new Board.Item[]{power,widget}){
+                    View v=g.findViewWithTag(item);Outline o=new Outline();
+                    assertTrue(v.getClipToOutline());v.getOutlineProvider().getOutline(v,o);
+                    float radius=Math.min(Ui.dp(a,24),Math.min(v.getWidth(),v.getHeight())/2f);
+                    assertEquals(radius,o.getRadius(),.001f);
+                    Rect r=new Rect();assertTrue(o.getRect(r));assertEquals(new Rect(0,0,v.getWidth(),v.getHeight()),r);
+                }
             }
         }
     }

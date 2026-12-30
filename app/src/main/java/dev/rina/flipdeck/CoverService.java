@@ -180,7 +180,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
     @Override public void interaction(){
         if(deck==null||window!=deck)return;
         setScreenAwake(true);
-        long timeout=Settings.System.getLong(getContentResolver(),Settings.System.SCREEN_OFF_TIMEOUT,30000L);
+        int timeout=Settings.System.getInt(getContentResolver(),Settings.System.SCREEN_OFF_TIMEOUT,30000);
         handler.removeCallbacks(screenIdle);
         handler.postDelayed(screenIdle,Math.max(5000L,Math.min(timeout,1800000L)));
     }
