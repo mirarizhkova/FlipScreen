@@ -130,6 +130,37 @@ public class DeckTest {
             }
         }
     }
+    @Test public void gridAndRadiusControlsSaveAndRestore(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();a.rows();
+            LinearLayout body=a.dialog.body;
+            ((SeekBar)((LinearLayout)body.getChildAt(1)).getChildAt(1)).setProgress(4);
+            ((SeekBar)((LinearLayout)body.getChildAt(2)).getChildAt(1)).setProgress(3);
+            body.getChildAt(3).performClick();
+            assertEquals(4,Ui.read(a).page().cols);assertEquals(3,Ui.read(a).page().rows);
+            a.roundness();body=a.dialog.body;
+            ((SeekBar)((LinearLayout)body.getChildAt(1)).getChildAt(1)).setProgress(12);
+            body.getChildAt(3).performClick();
+            assertEquals(12,Ui.read(a).radius);
+            a.board.add();a.deck.commit();
+            ctl.recreate();MainActivity restored=ctl.get();
+            assertEquals(12,restored.board.radius);
+            assertEquals(2,restored.board.pages.size());
+            assertEquals(4,restored.board.page().cols);assertEquals(3,restored.board.page().rows);
+        }
+    }
+    @Test public void providerSizingRespectsNarrowGrid(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();
+            Ui.prefs(a).edit().putFloat("coverGridW",300).putFloat("coverGridH",240).apply();
+            android.appwidget.AppWidgetProviderInfo p=new android.appwidget.AppWidgetProviderInfo();
+            p.targetCellWidth=6;p.targetCellHeight=5;
+            assertArrayEquals(new int[]{2,3},WidgetSizing.initial(a,p,2,3));
+            Bundle opts=WidgetSizing.options(a,p,2,3);
+            assertEquals(148,opts.getInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH));
+            assertEquals(228,opts.getInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT));
+        }
+    }
     @Test public void statusReportsActualBatteryAndAirplaneMode(){
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctl.get();

@@ -104,9 +104,15 @@ final class Deck extends FrameLayout {
                     if(!edit && currentView instanceof Grid)ready.put(index()-direction,(Grid)currentView);
                     layer.removeView(currentView);currentView=neighbor;neighbor=null;
                     handle.setVisibility(inbox?INVISIBLE:VISIBLE);
-                    if(currentView instanceof Grid)grid=(Grid)currentView;
+                    grid=currentView instanceof Grid?(Grid)currentView:null;
                 }
-                resetSwipe();prefetch();
+                resetSwipe();
+                if(change&&edit){rebuild();return;}
+                if(change&&grid!=null&&handle!=null){
+                    FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)handle.getLayoutParams();
+                    lp.topMargin=handleY(lp.height);handle.setLayoutParams(lp);
+                }
+                prefetch();
             }
         });
         settling.start();
@@ -153,6 +159,9 @@ final class Deck extends FrameLayout {
     @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
         super.onSizeChanged(w,h,oldW,oldH);post(this::rebuild);
     }
+    int handleY(int size){
+        return gy+(grid==null?gh/2:grid.oy+grid.cell*Math.min(grid.page.rows,grid.page.rows<5?1:2))-size/2;
+    }
     void rebuild(){
         if(!live||getWidth()<=0||getHeight()<=0)return;
         if(!wall.active.equals(board.wall+board.uri))wall.show(board);
@@ -187,13 +196,13 @@ final class Deck extends FrameLayout {
             prefs(c).edit().putFloat("coverGridW",gw/density).putFloat("coverGridH",gh/density).apply();
         }
         currentView=makePage(index());place(currentView);
-        if(currentView instanceof Grid)grid=(Grid)currentView;
+        grid=currentView instanceof Grid?(Grid)currentView:null;
         int size=Math.min(Math.round(W*(edit?.106f:.087f)),dp(c,47));
         handle=new Handle(c);handle.setVisibility(inbox?INVISIBLE:VISIBLE);prefetch();
         handle.setOnClickListener(v->actions.menu());
         handle.setOnLongClickListener(v->{actions.edit();return true;});
         // Place the shortcut between rows, so it leaves the first column accessible.
-        int hy=gy+Math.round(gh/(float)board.page().rows*(board.page().rows<5?1:2))-size/2;
+        int hy=handleY(size);
         put(layer,handle,X+(edit?Math.round(W*.017f):0),hy,size,size);
         dots=null;
         if(!edit||board.pages.size()>1){
@@ -220,7 +229,7 @@ final class Deck extends FrameLayout {
             int bx=X+Math.round(W*.09f),bw=Math.round(W*.82f),gap=Math.round(W*.015f);
             int p=Math.round(bw*.375f),r=Math.round(bw*.318f);
             put(layer,pill(c,board.pages.size()==1?"Экраны":"Экраны  "+board.pages.size(),false,actions::pages),bx,by,p,bh);
-            put(layer,pill(c,board.page().rows+" "+(board.page().rows<5?"ряда":"рядов"),false,actions::rows),bx+p+gap,by,r,bh);
+            put(layer,pill(c,board.page().cols+" × "+board.page().rows,false,actions::rows),bx+p+gap,by,r,bh);
             put(layer,pill(c,"Готово",true,()->{edit=false;commit();}),bx+p+r+2*gap,by,bw-r-p-2*gap,bh);
         }
     }

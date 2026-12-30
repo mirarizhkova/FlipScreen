@@ -6,6 +6,8 @@ import android.appwidget.*;
 import android.content.*;
 import android.content.pm.*;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.*;
@@ -116,6 +118,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
     public void menu(){
         String mode=CoverService.running==null?"Поверх экрана":"Поверх экрана   •   Вкл.";
         panel("FlipDeck").option(deck.edit?"Завершить правку":"Изменить сетку",true,()->{deck.edit=!deck.edit;deck.commit();})
+            .option("Скругление виджетов",this::roundness)
             .option(mode,this::overlay)
             .option("Доступ к уведомлениям",this::noticeSettings)
             .option("Строка состояния",this::statusSettings)
@@ -174,7 +177,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         Panel p=panel("Экраны").option("＋  Добавить экран",true,()->{board.add();edit();deck.commit();});
         for(int i=0;i<board.pages.size();i++){
             int n=i;Board.Page page=board.pages.get(n);
-            p.option((n==board.current?"✓   ":"")+"Экран "+(n+1)+"    ·    6 × "+page.rows,()->{deck.inbox=false;board.go(n);deck.commit();});
+            p.option((n==board.current?"✓   ":"")+"Экран "+(n+1)+"    ·    "+page.cols+" × "+page.rows,()->{deck.inbox=false;board.go(n);deck.commit();});
         }
         if(board.pages.size()>1)p.option("Удалить текущий экран",()->{
             panel("Удалить экран "+(board.current+1)+"?")
@@ -186,23 +189,51 @@ public final class MainActivity extends Activity implements Deck.Actions {
         });
         p.show();
     }
-    public void rows(){
-        Panel p=panel("Количество рядов");
-        for(int i=Board.MIN_ROWS;i<=Board.MAX_ROWS;i++){
-            int n=i;p.option("6 × "+i,i==board.page().rows,()->{
-                if(board.page().rows(n))deck.commit();else toast(this,"Сначала освободи нижние ряды");
-            });
-        }
-        p.show();
+    public void rows(){gridSettings(board.page().cols,board.page().rows);}
+    private void gridSettings(int cols,int rows){
+        Panel p=panel("Размер сетки");
+        final int[] size={cols,rows};
+        View preview=new View(this){
+            final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas){
+                float pitch=Math.min(getWidth()/(float)(size[0]+1),getHeight()/(float)(size[1]+1));
+                float x=(getWidth()-pitch*size[0])/2,y=(getHeight()-pitch*size[1])/2;
+                float inset=pitch*.075f;
+                paint.setColor(0xB05B91FF);
+                for(int r=0;r<size[1];r++)for(int c=0;c<size[0];c++)
+                    canvas.drawRoundRect(x+c*pitch+inset,y+r*pitch+inset,
+                            x+(c+1)*pitch-inset,y+(r+1)*pitch-inset,pitch*.2f,pitch*.2f,paint);
+            }
+        };
+        p.body.addView(preview,p.rowLp(dp(this,80)));
+        Face.slider(p,"Столбцы",Board.MIN_DIM,Board.MAX_DIM,cols,n->{size[0]=n;preview.invalidate();});
+        Face.slider(p,"Ряды",Board.MIN_DIM,Board.MAX_DIM,rows,n->{size[1]=n;preview.invalidate();});
+        p.option("Применить",true,()->{
+            if(board.page().resize(size[0],size[1]))deck.commit();
+            else{toast(this,"Элементы не помещаются. Освободи место или уменьши виджеты.");gridSettings(size[0],size[1]);}
+        }).show();
+    }
+    void roundness(){
+        Panel p=panel("Скругление виджетов");
+        final int[] radius={board.radius};
+        TextView preview=label(this,"Предпросмотр",15,WHITE);
+        preview.setBackground(glass(this,0xFF31597B,radius[0]));
+        p.body.addView(preview,p.rowLp(dp(this,102)));
+        Face.slider(p,"Радиус, dp",0,Board.MAX_RADIUS,radius[0],n->{
+            radius[0]=n;preview.setBackground(glass(this,0xFF31597B,n));
+        });
+        p.note("Один внешний радиус на всех страницах. Маленькие карточки ограничены половиной меньшей стороны; внутренний рисунок задаётся приложением.");
+        p.option("Применить",true,()->{board.radius=radius[0];deck.commit();}).show();
     }
     public void add(int x,int y){
         panel("Добавить").option("Приложение",true,()->apps(x,y))
             .option("Виджет Android",()->providers(x,y))
             .option("Часы",()->{
-                Board.Item clock=new Board.Item(Board.CLOCK,"","Часы",-1,x,y,3,2);
+                int w=Math.min(3,board.page().cols),h=Math.min(2,board.page().rows);
+                Board.Item clock=new Board.Item(Board.CLOCK,"","Часы",-1,x,y,w,h);
                 Face.editor(this,clock,()->{
-                    if(!board.page().place(clock,x,y,3,2,false)){
-                        board.add();board.page().place(clock,1,1,3,2,false);
+                    if(!board.page().place(clock,x,y,w,h,false)){
+                        board.add();board.page().place(clock,0,0,w,h,false);
                         toast(this,"Часы добавлены на новый экран");
                     }
                     deck.commit();
@@ -224,7 +255,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
     private void resize(Board.Item i,int w,int h){
         Panel p=panel("Размер виджета");
         AppWidgetProviderInfo metadata=i.widgetId>0?widgets.manager.getAppWidgetInfo(i.widgetId):null;
-        int[] limits=WidgetSizing.limits(this,metadata,board.page().rows,i.w,i.h);
+        int[] limits=WidgetSizing.limits(this,metadata,board.page().cols,board.page().rows,i.w,i.h);
         String[] names={"Ширина","Высота"};
         for(int k=0;k<2;k++){
             boolean horizontal=k==0;
@@ -308,7 +339,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
     void insert(String type,String key,String label,int id,int x,int y,int w,int h){
         Board.Page page=board.page();
         Board.Item item=new Board.Item(type,key,label==null?"Виджет":label,id,x,y,w,h);
-        w=Math.min(Board.COLS,Math.max(1,w));h=Math.min(page.rows,Math.max(1,h));
+        w=Math.min(page.cols,Math.max(1,w));h=Math.min(page.rows,Math.max(1,h));
         if(!page.place(item,x,y,w,h,false)){
             if(id>0){
                 board.add();board.page().place(item,0,0,w,h,false);
@@ -344,7 +375,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         try{
             pending=widgets.host.allocateAppWidgetId();
             persistWidget(BIND);widgetEvent("Выбран "+info.provider.flattenToShortString());
-            Bundle options=WidgetSizing.options(this,info,board.page().rows);
+            Bundle options=WidgetSizing.options(this,info,board.page().cols,board.page().rows);
             if(widgets.manager.bindAppWidgetIdIfAllowed(pending,info.provider,options))configure();
             else requestScreen(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,pending)
@@ -408,7 +439,8 @@ public final class MainActivity extends Activity implements Deck.Actions {
                 .option("Отменить добавление",()->{restoreWidget();if(pending==id)cancelPending();});
             notice.setCanceledOnTouchOutside(false);notice.show();return;
         }
-        Bundle options=WidgetSizing.options(this,info,board.page().rows);
+        Board.Page target=pageIndex>=0&&pageIndex<board.pages.size()?board.pages.get(pageIndex):board.page();
+        Bundle options=WidgetSizing.options(this,info,target.cols,target.rows);
         try{widgets.manager.updateAppWidgetOptions(pending,options);}
         catch(RuntimeException e){widgetEvent("Размеры не отправлены "+e.getClass().getSimpleName());}
         persistWidget(CONFIG);widgetEvent("Открыта настройка");
@@ -425,7 +457,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         if(board.hasWidget(pending)){clearWidgetRequest();pending=-1;return;}
         if(!board.go(pageIndex))board.add();
         int id=pending;deck.edit=true;
-        int[] size=WidgetSizing.initial(this,info,board.page().rows);
+        int[] size=WidgetSizing.initial(this,info,board.page().cols,board.page().rows);
         String caption;
         try{caption=info.loadLabel(getPackageManager());}
         catch(RuntimeException e){caption=info.provider.getShortClassName();}
