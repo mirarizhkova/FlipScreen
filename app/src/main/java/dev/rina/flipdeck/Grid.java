@@ -49,13 +49,7 @@ final class Grid extends FrameLayout {
             }catch(Exception e){image.setImageResource(android.R.drawable.ic_dialog_alert);}
             image.setContentDescription(i.label);v=image;
         }else if(Board.CLOCK.equals(i.type)){
-            TextClock clock=new TextClock(c);
-            clock.setFormat24Hour("HH:mm");clock.setFormat12Hour("h:mm");
-            clock.setTextColor(WHITE);clock.setIncludeFontPadding(false);clock.setGravity(Gravity.CENTER);
-            clock.setTypeface(Typeface.create("sans-serif-light",0));
-            clock.setPadding(dp(c,6),0,dp(c,6),0);
-            clock.setAutoSizeTextTypeUniformWithConfiguration(9,74,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            clock.setBackground(glass(c,0x7530415A,16));v=clock;
+            v=new Face(c,i);
         }else if(Board.POWER.equals(i.type)){
             TextView t=new TextView(c){
                 final BroadcastReceiver receiver=new BroadcastReceiver(){

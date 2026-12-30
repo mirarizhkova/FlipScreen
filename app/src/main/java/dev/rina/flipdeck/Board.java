@@ -11,6 +11,11 @@ final class Board {
         final String type, key, label;
         final int widgetId;
         int x,y,w,h;
+        int face=0,weight=30,zoom=100,color=0xffffffff;
+        boolean date=true;
+        void copyStyle(Item other){
+            face=other.face;weight=other.weight;zoom=other.zoom;color=other.color;date=other.date;
+        }
         Item(String type,String key,String label,int id,int x,int y,int w,int h) {
             this.type=type; this.key=key; this.label=label; widgetId=id;
             this.x=x;this.y=y;this.w=w;this.h=h;
@@ -64,7 +69,7 @@ final class Board {
             for(Page p:pages){
                 JSONArray items=new JSONArray();
                 for(Item i:p.items)items.put(new JSONArray().put(i.type).put(i.key).put(i.label)
-                        .put(i.widgetId).put(i.x).put(i.y).put(i.w).put(i.h));
+                        .put(i.widgetId).put(i.x).put(i.y).put(i.w).put(i.h).put(i.face).put(i.weight).put(i.zoom).put(i.color).put(i.date));
                 ps.put(new JSONObject().put("rows",p.rows).put("items",items));
             }
             return new JSONObject().put("schema",1).put("pages",ps).put("current",current)
@@ -85,6 +90,10 @@ final class Board {
                     JSONArray a=entries.getJSONArray(k);
                     Item i=new Item(a.getString(0),a.getString(1),a.getString(2),a.getInt(3),
                             a.getInt(4),a.getInt(5),a.getInt(6),a.getInt(7));
+                    i.face=Math.max(0,Math.min(4,a.optInt(8,0)));
+                    i.weight=Math.max(0,Math.min(100,a.optInt(9,30)));
+                    i.zoom=Math.max(40,Math.min(100,a.optInt(10,100)));
+                    i.color=a.optInt(11,0xffffffff);i.date=a.optBoolean(12,true);
                     if(p.fits(i,i.x,i.y,i.w,i.h))p.items.add(i);
                 }
                 b.pages.add(p);

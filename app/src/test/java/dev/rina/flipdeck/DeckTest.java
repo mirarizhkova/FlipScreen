@@ -40,7 +40,7 @@ public class DeckTest {
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctl.get();a.add(0,0);
             assertEquals(3,a.dialog.body.getChildCount());
-            assertEquals("Часы Samsung",((TextView)a.dialog.body.getChildAt(2)).getText().toString());
+            assertEquals("Часы",((TextView)a.dialog.body.getChildAt(2)).getText().toString());
             a.dialog.dismiss();
             View one=new View(a),two=new View(a);
             SamsungClock.fit(a,one,212,90,224,100);
@@ -54,6 +54,52 @@ public class DeckTest {
             Deck d=ctl.get().deck;d.bottom=66;layout(d,748,720);
             assertEquals(720,d.wall.getHeight());assertEquals(748,d.wall.getWidth());
             assertTrue(d.grid.getBottom()<=654);
+        }
+    }
+    @Test public void styleAndSizing() throws Exception {
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();a.add(1,1);a.dialog.body.getChildAt(2).performClick();
+            LinearLayout body=a.dialog.body;
+            ((LinearLayout)body.getChildAt(0)).getChildAt(2).performClick();
+            ((SeekBar)((LinearLayout)body.getChildAt(1)).getChildAt(1)).setProgress(82);
+            body.getChildAt(5).performClick();
+            Board.Item i=Ui.read(a).page().at(1,1);
+            assertEquals(82,i.weight);assertEquals(2,i.face);
+            Face f=new Face(a,i);f.time="15:58";f.date="ср, 30 дек.";
+            int[] area=new int[2];
+            for(int j=0;j<2;j++){
+                int w=240*(j+1),h=160*(j+1);
+                f.layout(0,0,w,h);
+                Bitmap bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+                f.draw(new Canvas(bmp));
+                for(int x=0;x<w;x++)for(int y=0;y<h;y++)if(Color.alpha(bmp.getPixel(x,y))>100)area[j]++;
+            }
+            assertTrue(area[0]>100);assertTrue(area[1]>area[0]*3);
+        }
+    }
+    @Test public void largeWidgetGetsAnotherPage(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();
+            a.insert(Board.CLOCK,"","Часы",-1,0,0,6,4);
+            a.insert(Board.WIDGET,"com.demo/Player","Player",28,0,4,4,2);
+            Board saved=Ui.read(a);assertEquals(1,saved.current);
+            assertEquals(4,saved.page().at(0,0).w);assertEquals(28,saved.page().at(0,0).widgetId);
+        }
+    }
+    @Test public void playerWithAmbiguousResult(){
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();
+            android.appwidget.AppWidgetProviderInfo provider=new android.appwidget.AppWidgetProviderInfo();
+            provider.provider=new android.content.ComponentName("dev.test","dev.test.Player");
+            provider.targetCellWidth=4;provider.targetCellHeight=2;
+            org.robolectric.shadows.ShadowAppWidgetManager m=Shadows.shadowOf(a.widgets.manager);
+            m.addInstalledProvider(provider);m.bindAppWidgetId(42,provider.provider);
+            Ui.prefs(a).edit().putInt("adding",42).putInt("addingX",1).apply();
+            a.onActivityResult(MainActivity.CONFIG,android.app.Activity.RESULT_CANCELED,null);
+            assertTrue(a.dialog.isShowing());assertEquals(42,a.pending);
+            a.dialog.body.getChildAt(1).performClick();
+            assertEquals(42,Ui.read(a).page().at(1,0).widgetId);
+            assertFalse(Ui.prefs(a).contains("adding"));
         }
     }
     @Test public void detectFlip(){
