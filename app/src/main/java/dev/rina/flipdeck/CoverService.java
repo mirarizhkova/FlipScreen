@@ -19,6 +19,22 @@ public final class CoverService extends Service implements DisplayManager.Displa
     static final String CHANNEL="cover";
     static CoverService running;
     static int visibleActivity=-1;
+    // The host activity is stopped while the OS or widget provider owns the screen.
+    // Keep this independent of visibleActivity, including across display events.
+    private static final java.util.Set<Object> externalWindows=new java.util.HashSet<>();
+    static void externalWindow(Object token,boolean active){
+        if(active)externalWindows.add(token);
+        else if(!externalWindows.remove(token))return;
+        if(running!=null){
+            if(active)running.detach();
+            running.schedule();
+        }
+    }
+    static boolean isCover(Display display){
+        if(display==null || !display.isValid())return false;
+        Display.Mode m=display.getMode();
+        return recognized(Build.MANUFACTURER,Build.MODEL,m.getPhysicalWidth(),m.getPhysicalHeight());
+    }
     final Handler handler=new Handler(Looper.getMainLooper());
     final Runnable check=this::refresh;
     final Runnable collapse=()->{if(this.deck!=null)show(true);};
@@ -102,8 +118,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
     Display cover(){
         for(Display d:displays.getDisplays()){
             if(!d.isValid()||d.getState()!=Display.STATE_ON)continue;
-            Display.Mode mode=d.getMode();
-            if(recognized(Build.MANUFACTURER,Build.MODEL,mode.getPhysicalWidth(),mode.getPhysicalHeight()))return d;
+            if(isCover(d))return d;
         }
         return null;
     }
@@ -111,6 +126,9 @@ public final class CoverService extends Service implements DisplayManager.Displa
         if(!Settings.canDrawOverlays(this)){detach();report("Нет разрешения на показ поверх окон");stopSelf();return;}
         if(!getSystemService(PowerManager.class).isInteractive()||getSystemService(KeyguardManager.class).isKeyguardLocked()){
             detach();report("Ожидаю разблокировки");return;
+        }
+        if(!externalWindows.isEmpty()){
+            detach();report("Ожидаю завершения настройки");return;
         }
         Display d=cover();
         if(d==null){
@@ -142,8 +160,8 @@ public final class CoverService extends Service implements DisplayManager.Displa
         try{
             int size=small?dp(screen,38):WindowManager.LayoutParams.MATCH_PARENT;
             int flags=FLAG_NOT_FOCUSABLE|FLAG_HARDWARE_ACCELERATED;
-            if(!small)flags|=FLAG_SHOW_WALLPAPER|FLAG_LAYOUT_IN_SCREEN;
-            WindowManager.LayoutParams params=new WindowManager.LayoutParams(size,size,TYPE_APPLICATION_OVERLAY,flags,PixelFormat.TRANSLUCENT);
+            if(!small)flags|=FLAG_LAYOUT_IN_SCREEN;
+            WindowManager.LayoutParams params=new WindowManager.LayoutParams(size,size,TYPE_APPLICATION_OVERLAY,flags,small?PixelFormat.TRANSLUCENT:PixelFormat.OPAQUE);
             params.gravity=Gravity.TOP|Gravity.LEFT;
             if(small){
                 params.y=dp(screen,70);

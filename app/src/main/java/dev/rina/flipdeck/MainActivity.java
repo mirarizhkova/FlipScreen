@@ -24,16 +24,31 @@ public final class MainActivity extends Activity implements Deck.Actions {
     Panel dialog;
     int pending=-1,px,py,pageIndex;
     boolean awaitingOverlay;
+    final Object externalToken=new Object();
+    int externalRequest=-1;
+    void external(int code){
+        externalRequest=code;
+        CoverService.externalWindow(externalToken,code>=0);
+    }
+    private void requestScreen(Intent intent,int code){
+        external(code);
+        try{startActivityForResult(intent,code);}
+        catch(RuntimeException e){external(-1);throw e;}
+    }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().setDecorFitsSystemWindows(false);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        if(CoverService.isCover(getWindowManager().getDefaultDisplay())){
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF202C43));
+        }else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
         getWindow().setNavigationBarContrastEnforced(false);
         getWindow().setStatusBarContrastEnforced(false);
         board=read(this);widgets=new Widgets(this);
         deck=new Deck(this,board,widgets,this);
         deck.edit=CoverService.EDIT.equals(getIntent().getAction())||prefs(this).getString("layout",null)==null;
         if(state!=null){
+            external(state.getInt("external",-1));
             pending=state.getInt("id",-1);px=state.getInt("x");py=state.getInt("y");pageIndex=state.getInt("page");
             deck.edit=state.getBoolean("edit");awaitingOverlay=state.getBoolean("overlay");
         }
@@ -65,10 +80,11 @@ public final class MainActivity extends Activity implements Deck.Actions {
     }
     @Override protected void onDestroy(){
         if(dialog!=null)dialog.dismiss();if(isFinishing()&&pending>0)cancelPending();
+        external(-1);
         super.onDestroy();
     }
     @Override public void onSaveInstanceState(Bundle out){
-        super.onSaveInstanceState(out);out.putInt("id",pending);out.putInt("x",px);out.putInt("y",py);
+        super.onSaveInstanceState(out);out.putInt("external",externalRequest);out.putInt("id",pending);out.putInt("x",px);out.putInt("y",py);
         out.putInt("page",pageIndex);out.putBoolean("edit",deck.edit);out.putBoolean("overlay",awaitingOverlay);
     }
     private void back(){
@@ -217,7 +233,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         try{
             pending=widgets.host.allocateAppWidgetId();
             if(widgets.manager.bindAppWidgetIdIfAllowed(pending,info.provider))configure();
-            else startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+            else requestScreen(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,pending)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER,info.provider),BIND);
         }catch(RuntimeException e){cancelPending();toast(this,"Android не разрешил добавление виджета");}
@@ -227,8 +243,10 @@ public final class MainActivity extends Activity implements Deck.Actions {
         AppWidgetProviderInfo info=widgets.manager.getAppWidgetInfo(pending);
         if(info==null){cancelPending();toast(this,"Виджет недоступен");return;}
         if(info.configure==null){finishWidget();return;}
+        external(CONFIG);
         try{widgets.host.startAppWidgetConfigureActivityForResult(this,pending,0,CONFIG,null);}
         catch(RuntimeException e){
+            external(-1);
             if((info.widgetFeatures&AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL)!=0)finishWidget();
             else{cancelPending();toast(this,"Открой настройку виджета на большом экране");}
         }
@@ -243,14 +261,14 @@ public final class MainActivity extends Activity implements Deck.Actions {
         insert(Board.WIDGET,info.provider.flattenToString(),info.loadLabel(getPackageManager()),id,px,py,w,h);
     }
     void wallpaper(){
-        panel("Обои").option("Системные обои","system".equals(board.wall),()->setWall("system",""))
+        panel("Обои").option("Системные на большом экране","system".equals(board.wall),()->setWall("system",""))
             .option("Фото, GIF или видео",!board.uri.isEmpty(),()->{
                 Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
                     .putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*"})
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                try{startActivityForResult(i,WALL);}catch(RuntimeException e){toast(this,"Выбор файла недоступен");}
+                try{requestScreen(i,WALL);}catch(RuntimeException e){toast(this,"Выбор файла недоступен");}
             }).option("Сумерки","dusk".equals(board.wall),()->setWall("dusk",""))
-            .note("Живые системные обои зависят от One UI. Для собственного фона выбери файл. Видео повторяется без звука.").show();
+            .note("При выборе системных обоев на внешнем экране будет фон «Сумерки». Для своих обоев на обоих экранах выбери фото, GIF, WebP или видео без звука.").show();
     }
     void setWall(String key,String uri){
         String previous=board.uri;board.wall=key;board.uri=uri;deck.commit();
@@ -259,6 +277,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==externalRequest)external(-1);
         if(request==WALL&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             Uri uri=data.getData();
             try{
@@ -299,7 +318,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
         if(Settings.canDrawOverlays(this)){notifications();return;}
         try{
             awaitingOverlay=true;
-            startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())),WINDOW);
+            requestScreen(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())),WINDOW);
         }catch(RuntimeException e){awaitingOverlay=false;toast(this,"Открой в настройках «Поверх других приложений»");}
     }
     void notifications(){

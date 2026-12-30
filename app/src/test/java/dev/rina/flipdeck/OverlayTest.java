@@ -15,6 +15,58 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35,qualifiers="ru-rRU-w374dp-h360dp-land-xhdpi")
 public class OverlayTest {
+    private ServiceController<CoverService> startCover(){
+        ShadowBuild.setManufacturer("samsung");ShadowBuild.setModel("SM-F741B");
+        ShadowSettings.setCanDrawOverlays(true);
+        ServiceController<CoverService> controller=Robolectric.buildService(CoverService.class).create();
+        CoverService service=controller.get();
+        shadowOf(service.getSystemService(PowerManager.class)).setIsInteractive(true);
+        shadowOf(service.getSystemService(KeyguardManager.class)).setKeyguardLocked(false);
+        service.refresh();
+        return controller;
+    }
+
+    @Test public void systemWallpaperCannotRevealUnderlyingWindow(){
+        ServiceController<CoverService> controller=startCover();
+        try{
+            CoverService service=controller.get();
+            assertNotNull(service.deck);
+            WindowManager.LayoutParams params=(WindowManager.LayoutParams)service.window.getLayoutParams();
+            assertEquals(0,params.flags & WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+            assertEquals(android.graphics.PixelFormat.OPAQUE,params.format);
+            assertEquals("system",service.deck.board.wall);
+            assertTrue(service.deck.wall.solid);
+            assertEquals(android.graphics.PixelFormat.OPAQUE, service.deck.wall.getBackground().getOpacity());
+            service.menu();
+            assertEquals(android.graphics.PixelFormat.TRANSLUCENT,
+                ((WindowManager.LayoutParams)service.window.getLayoutParams()).format);
+        }finally{controller.destroy();}
+    }
+
+    @Test public void widgetSetupSurvivesStopAndDisplayChanges(){
+        ServiceController<CoverService> controller=startCover();
+        try(org.robolectric.android.controller.ActivityController<MainActivity> editor=
+                Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=editor.get();
+            CoverService service=controller.get();
+            for(int code:new int[]{MainActivity.BIND, MainActivity.CONFIG, MainActivity.WALL}){
+                a.external(code);editor.pause().stop();
+                service.refresh();assertNull(service.window);
+                service.onDisplayChanged(0);
+                android.os.Looper main=android.os.Looper.getMainLooper();
+                shadowOf(main).idleFor(java.time.Duration.ofMillis(500));
+                assertNull(service.window);
+                editor.restart().start();
+                a.onActivityResult(code,Activity.RESULT_CANCELED,null);
+                assertEquals(-1,a.externalRequest);
+                editor.resume();
+                service.refresh();assertNull(service.window);
+            }
+            editor.pause().stop();
+            service.refresh();assertNotNull(service.deck);
+        }finally{controller.destroy();}
+    }
+
     @Test public void virtualCoverAndLock(){
         ShadowBuild.setManufacturer("samsung");ShadowBuild.setModel("SM-F741B");
         ShadowSettings.setCanDrawOverlays(true);

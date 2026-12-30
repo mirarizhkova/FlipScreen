@@ -15,7 +15,14 @@ final class Backdrop extends FrameLayout {
     MediaPlayer player;
     AnimatedImageDrawable animated;
     String active="";
-    Backdrop(Context c){super(c);setClipChildren(true);}
+    final boolean solid;
+    Backdrop(Context c){
+        super(c);setClipChildren(true);
+        solid=!(c instanceof android.app.Activity) ||
+            CoverService.isCover(((android.app.Activity)c).getWindowManager().getDefaultDisplay());
+        // Keep the entire cover opaque even before a video surface has a frame.
+        if(solid)setBackground(new Dusk());
+    }
     void stop(){
         generation++;active="";
         if(animated!=null){animated.stop();animated=null;}
@@ -26,7 +33,7 @@ final class Backdrop extends FrameLayout {
         if(active.equals(b.wall+b.uri))return;
         stop();active=b.wall+b.uri;
         final int request=generation;
-        setBackground("system".equals(b.wall)?null:new Dusk());
+        setBackground(!solid && "system".equals(b.wall)?null:new Dusk());
         if("image".equals(b.wall)){
             Uri uri=Uri.parse(b.uri);
             DECODER.execute(()->{
