@@ -12,6 +12,7 @@ final class Deck extends FrameLayout {
         void edit();void menu();void add(int x,int y);void item(Board.Item i);void remove(Board.Item i);
         void open(Board.Item i);void widgetTapped();void pages();void rows();
         default void interaction(){}
+        default void windowReappeared(Deck showing){}
     }
     final Board board;
     final Actions actions;
@@ -21,6 +22,19 @@ final class Deck extends FrameLayout {
     final FrameLayout layer;
     final View dim;
     boolean edit,live;
+    private boolean seenWindow,hiddenWindow;
+    @Override protected void onWindowVisibilityChanged(int visibility){
+        super.onWindowVisibilityChanged(visibility);
+        if(!live)return;
+        if(visibility==VISIBLE){
+            boolean returning=seenWindow&&hiddenWindow;
+            seenWindow=true;hiddenWindow=false;
+            if(returning)post(()->{if(live&&!hiddenWindow)actions.windowReappeared(this);});
+        }else if(seenWindow)hiddenWindow=true;
+    }
+    void firstGridPage(){
+        resetSwipe();board.go(0);inbox=false;savePage();rebuild();
+    }
     int left,top,right,bottom;
     boolean nativeBar;
     Grid grid;
@@ -138,7 +152,7 @@ final class Deck extends FrameLayout {
         });
     }
     void start(){live=true;widgets.start();wall.show(board);rebuild();}
-    void pause(){removeCallbacks(warm);ready.clear();resetSwipe();layer.removeAllViews();currentView=null;grid=null;inbox=false;live=false;widgets.stop();wall.stop();}
+    void pause(){live=false;seenWindow=hiddenWindow=false;removeCallbacks(warm);ready.clear();resetSwipe();layer.removeAllViews();currentView=null;grid=null;inbox=false;widgets.stop();wall.stop();}
     // The overlay only navigates; it never replaces the editor's saved data.
     void savePage(){
         if(c instanceof MainActivity){save(c,board);return;}

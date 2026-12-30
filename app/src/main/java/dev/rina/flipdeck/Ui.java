@@ -18,6 +18,16 @@ final class Ui {
     static GradientDrawable glass(Context c,int color,int r){
         GradientDrawable g=bg(color,dp(c,r));g.setStroke(Math.max(1,dp(c,.65f)),0x38FFFFFF);return g;
     }
+    static void cardOutline(View card,Board board){
+        card.setOutlineProvider(new ViewOutlineProvider(){
+            @Override public void getOutline(View view,Outline outline){
+                float radius=Math.min(dp(view.getContext(),board.radius),
+                    Math.min(view.getWidth(),view.getHeight())/2f);
+                outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),radius);
+            }
+        });
+        card.setClipToOutline(true);
+    }
     static TextView label(Context c,String title,int size,int color){
         TextView t=new TextView(c);t.setText(title);t.setTextSize(size);t.setTextColor(color);
         t.setGravity(Gravity.CENTER);t.setIncludeFontPadding(false);return t;
