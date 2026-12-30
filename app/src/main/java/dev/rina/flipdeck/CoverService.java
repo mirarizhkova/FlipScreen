@@ -19,6 +19,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
     static final String CHANNEL="cover";
     static CoverService running;
     static int visibleActivity=-1;
+    static Object activityOwner;
     // The host activity is stopped while the OS or widget provider owns the screen.
     // Keep this independent of visibleActivity, including across display events.
     private static final java.util.Set<Object> externalWindows=new java.util.HashSet<>();
@@ -55,10 +56,12 @@ public final class CoverService extends Service implements DisplayManager.Displa
     int displayId=-1;
     boolean returnSmall;
     String last="";
-    static void activeActivity(int id){
-        visibleActivity=id;
+    static void activeActivity(Object token,int id){
+        if(id>=0){activityOwner=token;visibleActivity=id;}
+        else if(activityOwner==token){activityOwner=null;visibleActivity=-1;}
+        else return;
         if(running!=null){
-            if(id>=0 && running.displayId==id)running.detach();
+            if(id>=0)running.detach();
             running.schedule();
         }
     }
@@ -137,7 +140,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
         if(d==null){
             returnSmall=false;detach();report("Активный внешний дисплей не виден приложению");return;
         }
-        if(d.getDisplayId()==visibleActivity){detach();report("Открыт редактор FlipDeck");return;}
+        if(visibleActivity>=0){detach();report("Открыт редактор FlipDeck");return;}
         if(window!=null&&displayId==d.getDisplayId())return;
         detach();displayId=d.getDisplayId();
         try{
@@ -194,7 +197,7 @@ public final class CoverService extends Service implements DisplayManager.Displa
     }
     public void menu(){show(true);}
     public void pages(){if(deck!=null&&deck.settling==null&&!deck.turn(1)){deck.board.go(0);deck.commit();}}
-    public void widgetTapped(){handler.postDelayed(collapse,230);}
+    public void widgetTapped(){/* Widget buttons (e.g. play/pause) must keep the deck visible. */}
     public void add(int x,int y){edit();}
     public void rows(){edit();}
     public void remove(Board.Item i){edit();}

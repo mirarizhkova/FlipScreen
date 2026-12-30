@@ -58,7 +58,7 @@ public class DeckTest {
     }
     @Test public void styleAndSizing() throws Exception {
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
-            MainActivity a=ctl.get();a.insert(Board.CLOCK,"","Часы",-1,1,1,3,2);a.item(a.board.page().at(1,1));a.dialog.body.getChildAt(4).performClick();
+            MainActivity a=ctl.get();a.insert(Board.CLOCK,"","Часы",-1,1,1,3,2);a.item(a.board.page().at(1,1));a.dialog.body.getChildAt(3).performClick();
             LinearLayout body=a.dialog.body;
             ((LinearLayout)body.getChildAt(0)).getChildAt(2).performClick();
             ((SeekBar)((LinearLayout)body.getChildAt(1)).getChildAt(1)).setProgress(82);

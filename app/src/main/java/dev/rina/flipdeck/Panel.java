@@ -23,6 +23,7 @@ final class Panel extends Dialog {
     final Context c;
     final LinearLayout column,body;
     final int margin;
+    boolean chosen;
     Panel(Activity a,String title){
         super(a,android.R.style.Theme_Material_Dialog_NoActionBar);
         c=a;requestWindowFeature(Window.FEATURE_NO_TITLE);margin=dp(c,12);
@@ -68,7 +69,7 @@ final class Panel extends Dialog {
         t.setPadding(dp(c,6),dp(c,3),dp(c,6),dp(c,3));body.addView(t,rowLp(-2));return this;
     }
     Panel option(String text,boolean primary,Runnable action){
-        TextView b=pill(c,text,primary,()->{dismiss();action.run();});body.addView(b,rowLp(dp(c,41)));return this;
+        TextView b=pill(c,text,primary,()->{chosen=true;dismiss();action.run();});body.addView(b,rowLp(dp(c,41)));return this;
     }
     Panel option(String text,Runnable action){return option(text,false,action);}
     void picker(ArrayList<Choice> all){

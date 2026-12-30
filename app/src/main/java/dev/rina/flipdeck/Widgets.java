@@ -14,26 +14,43 @@ final class Widgets {
         Host(Context c){super(c,HOST_ID);}
         void clear(){super.clearViews();}
     }
+    // Android identifies the host by package + HOST_ID. Only one owner may listen.
+    private static Context app;
+    private static Host shared;
+    private static Widgets owner;
     final Host host;
     final AppWidgetManager manager;
     boolean listening;
     Widgets(Context c){
-        host=new Host(c);
-        manager=AppWidgetManager.getInstance(c);
+        Context application=c.getApplicationContext();
+        if(application==null)application=c;
+        if(shared==null||app!=application){
+            if(owner!=null)owner.stop();
+            app=application;shared=new Host(application);
+        }
+        host=shared;
+        manager=AppWidgetManager.getInstance(application);
     }
     void start(){
-        if(!listening)try{host.startListening();listening=true;}
-        catch(RuntimeException e){/* Can be unavailable on a restricted profile. */}
+        if(owner==this&&listening)return;
+        if(owner!=null)owner.stop();
+        try{host.startListening();listening=true;owner=this;}
+        catch(RuntimeException e){android.util.Log.w("FlipDeck","Widget host start",e);}
     }
     void stop(){
-        if(listening)try{host.stopListening();}catch(RuntimeException ignored){}
+        if(owner==this){
+            owner=null;
+            try{host.stopListening();host.clear();}
+            catch(RuntimeException e){android.util.Log.w("FlipDeck","Widget host stop",e);}
+        }
         listening=false;
     }
     void release(int id){
         if(id<=0)return;
-        try{host.deleteAppWidgetId(id);}catch(RuntimeException ignored){}
+        try{host.deleteAppWidgetId(id);}
+        catch(RuntimeException e){android.util.Log.w("FlipDeck","Widget release "+id,e);}
     }
-    void clear(){host.clear();}
+    void clear(){if(owner==this)host.clear();}
     View view(Context c,Board.Item i,int width,int height){
         try{
             AppWidgetProviderInfo info=manager.getAppWidgetInfo(i.widgetId);
@@ -47,7 +64,7 @@ final class Widgets {
                         new SizeF(Math.max(1,logicalW/d),Math.max(1,logicalH/d))));
                 return digital?SamsungClock.fit(c,v,width,height,logicalW,logicalH):v;
             }
-        }catch(RuntimeException ignored){}
+        }catch(RuntimeException e){android.util.Log.w("FlipDeck","Widget view "+i.widgetId,e);}
         TextView t=Ui.label(c,i.label+"\nДобавь заново",11,Ui.WHITE);
         t.setBackground(Ui.glass(c,0xBB23334A,16));return t;
     }

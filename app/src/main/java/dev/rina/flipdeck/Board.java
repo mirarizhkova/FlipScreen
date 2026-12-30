@@ -56,6 +56,15 @@ final class Board {
     int current;
     String wall="system",uri="";
     Board(){pages.add(new Page());}
+    void replaceWith(Board other){
+        pages.clear();pages.addAll(other.pages);
+        current=other.current;wall=other.wall;uri=other.uri;
+    }
+    boolean hasWidget(int id){
+        if(id<=0)return false;
+        for(Page p:pages)for(Item i:p.items)if(i.widgetId==id)return true;
+        return false;
+    }
     Page page(){return pages.get(current);}
     boolean go(int i){if(i<0||i>=pages.size())return false;current=i;return true;}
     void add(){Page p=new Page();p.rows=page().rows;pages.add(p);current=pages.size()-1;}
