@@ -1,0 +1,320 @@
+package dev.rina.flipdeck;
+
+import android.Manifest;
+import android.app.*;
+import android.appwidget.*;
+import android.content.*;
+import android.content.pm.*;
+import android.graphics.Color;
+import android.hardware.display.DisplayManager;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.view.*;
+import android.widget.*;
+import java.util.ArrayList;
+import java.util.Locale;
+import static dev.rina.flipdeck.Ui.*;
+
+public final class MainActivity extends Activity implements Deck.Actions {
+    static final int WALL=80,BIND=81,CONFIG=82,WINDOW=83,NOTIFY=84;
+    Board board;
+    Deck deck;
+    Widgets widgets;
+    Panel dialog;
+    int pending=-1,px,py,pageIndex;
+    boolean awaitingOverlay;
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        getWindow().setNavigationBarContrastEnforced(false);
+        getWindow().setStatusBarContrastEnforced(false);
+        board=read(this);widgets=new Widgets(this);
+        deck=new Deck(this,board,widgets,this);
+        deck.edit=CoverService.EDIT.equals(getIntent().getAction())||prefs(this).getString("layout",null)==null;
+        if(state!=null){
+            pending=state.getInt("id",-1);px=state.getInt("x");py=state.getInt("y");pageIndex=state.getInt("page");
+            deck.edit=state.getBoolean("edit");awaitingOverlay=state.getBoolean("overlay");
+        }
+        setContentView(deck);
+        if(getWindow().getInsetsController()!=null)getWindow().getInsetsController().show(WindowInsets.Type.statusBars());
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::back);
+    }
+    @Override protected void onNewIntent(Intent i){
+        super.onNewIntent(i);
+        if(CoverService.EDIT.equals(i.getAction())){board.go(read(this).current);edit();}
+    }
+    @Override protected void onStart(){
+        super.onStart();
+        if(pending<0 && !deck.edit)board.go(read(this).current);
+        Display d=getWindowManager().getDefaultDisplay();
+        CoverService.activeActivity(d==null?0:d.getDisplayId());
+        deck.start();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(awaitingOverlay){
+            awaitingOverlay=false;
+            if(Settings.canDrawOverlays(this))notifications();else toast(this,"Показ поверх окон выключен");
+        }
+    }
+    @Override protected void onStop(){
+        deck.pause();CoverService.activeActivity(-1);super.onStop();
+    }
+    @Override protected void onDestroy(){
+        if(dialog!=null)dialog.dismiss();if(isFinishing()&&pending>0)cancelPending();
+        super.onDestroy();
+    }
+    @Override public void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);out.putInt("id",pending);out.putInt("x",px);out.putInt("y",py);
+        out.putInt("page",pageIndex);out.putBoolean("edit",deck.edit);out.putBoolean("overlay",awaitingOverlay);
+    }
+    private void back(){
+        if(dialog!=null&&dialog.isShowing()){dialog.dismiss();return;}
+        if(deck.edit){deck.edit=false;deck.commit();return;}
+        finish();
+    }
+    @Override public void onBackPressed(){back();}
+    Panel panel(String title){
+        if(dialog!=null)dialog.dismiss();return dialog=new Panel(this,title);
+    }
+    public void edit(){deck.edit=true;deck.rebuild();}
+    public void menu(){
+        String mode=CoverService.running==null?"Поверх экрана":"Поверх экрана   •   Вкл.";
+        panel("FlipDeck").option(deck.edit?"Завершить правку":"Изменить сетку",true,()->{deck.edit=!deck.edit;deck.commit();})
+            .option(mode,this::overlay)
+            .option("Обои",this::wallpaper)
+            .option("Экраны",this::pages)
+            .option("Как пользоваться",this::help)
+            .option("Закрыть FlipDeck",this::finish).show();
+    }
+    void help(){
+        panel("Управление")
+            .note("Удерживай свободное место для правки. Нажми «+», выбери приложение или виджет. Чтобы переместить элемент, сразу потяни его в нужную ячейку.")
+            .note("Нажатие на виджет в редакторе меняет размер. Минус в углу убирает элемент. Листай экраны влево и вправо.")
+            .note("В режиме поверх экрана нажми на четыре точки для сворачивания. Удержание маленькой кнопки завершит службу.")
+            .option("Понятно",true,()->{}).show();
+    }
+    public void pages(){
+        Panel p=panel("Экраны").option("＋  Добавить экран",true,()->{board.add();edit();deck.commit();});
+        for(int i=0;i<board.pages.size();i++){
+            int n=i;Board.Page page=board.pages.get(n);
+            p.option((n==board.current?"✓   ":"")+"Экран "+(n+1)+"    ·    6 × "+page.rows,()->{board.go(n);deck.commit();});
+        }
+        if(board.pages.size()>1)p.option("Удалить текущий экран",()->{
+            panel("Удалить экран "+(board.current+1)+"?")
+                .note("Все его ярлыки и виджеты будут убраны. Приложения останутся на телефоне.")
+                .option("Удалить",true,()->{
+                    for(Board.Item i:board.page().items)widgets.release(i.widgetId);
+                    board.delete();deck.commit();
+                }).option("Отмена",this::pages).show();
+        });
+        p.show();
+    }
+    public void rows(){
+        Panel p=panel("Количество рядов");
+        for(int i=Board.MIN_ROWS;i<=Board.MAX_ROWS;i++){
+            int n=i;p.option("6 × "+i,i==board.page().rows,()->{
+                if(board.page().rows(n))deck.commit();else toast(this,"Сначала освободи нижние ряды");
+            });
+        }
+        p.show();
+    }
+    public void add(int x,int y){
+        panel("Добавить").option("Приложение",true,()->apps(x,y))
+            .option("Виджет Android",()->providers(x,y))
+            .option("Часы   ·   3 × 2",()->insert(Board.CLOCK,"","Часы",-1,x,y,3,2))
+            .option("Заряд   ·   2 × 1",()->insert(Board.POWER,"","Заряд",-1,x,y,2,1)).show();
+    }
+    public void remove(Board.Item i){
+        if(i.widgetId>0)panel("Убрать виджет?").note(i.label)
+            .option("Убрать",true,()->erase(i)).option("Отмена",()->{}).show();
+        else erase(i);
+    }
+    private void erase(Board.Item i){board.page().items.remove(i);widgets.release(i.widgetId);deck.commit();}
+    public void item(Board.Item i){
+        if(i.isApp()){
+            panel(i.label).note("Чтобы переместить, перетащи значок в свободную ячейку.")
+                .option("Открыть",true,()->open(i)).option("Убрать с экрана",()->remove(i)).show();
+        }else resize(i,i.w,i.h);
+    }
+    private void resize(Board.Item i,int w,int h){
+        Panel p=panel("Размер виджета");
+        String[] names={"Ширина","Высота"};
+        for(int k=0;k<2;k++){
+            boolean horizontal=k==0;
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView desc=label(this,names[k]+"   "+(horizontal?w:h),15,WHITE);
+            row.addView(desc,new LinearLayout.LayoutParams(0,-1,1));
+            for(int step:new int[]{-1,1}){
+                int nw=horizontal?w+step:w,nh=horizontal?h:h+step;
+                TextView change=pill(this,step<0?"−":"＋",false,()->resize(i,nw,nh));
+                if(nw<1||nw>Board.COLS||nh<1||nh>board.page().rows){change.setEnabled(false);change.setAlpha(.32f);}
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(this,47),-1);
+                lp.leftMargin=dp(this,7);row.addView(change,lp);
+            }
+            p.body.addView(row,p.rowLp(dp(this,39)));
+        }
+        p.option("Применить    "+w+" × "+h,true,()->{
+            if(board.page().place(i,i.x,i.y,w,h,false))deck.commit();
+            else{toast(this,"Для такого размера нет места");resize(i,w,h);}
+        }).option("Убрать с экрана",()->remove(i)).show();
+    }
+    public void open(Board.Item i){
+        ComponentName name=ComponentName.unflattenFromString(i.key);
+        if(name!=null && launch(this,Intent.makeMainActivity(name)))widgetTapped();
+    }
+    public void widgetTapped(){
+        CoverService service=CoverService.running;
+        if(service!=null&&service.cover()!=null)service.returnSmall=true;
+    }
+    void apps(int x,int y){
+        PackageManager pm=getPackageManager();
+        ArrayList<Panel.Choice> list=new ArrayList<>();
+        Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for(ResolveInfo info:pm.queryIntentActivities(query,0)){
+            ActivityInfo a=info.activityInfo;
+            if(!a.exported||getPackageName().equals(a.packageName))continue;
+            String name=info.loadLabel(pm).toString();String key=new ComponentName(a.packageName,a.name).flattenToString();
+            list.add(new Panel.Choice(name,"",()->info.loadIcon(pm),()->insert(Board.APP,key,name,-1,x,y,1,1)));
+        }
+        choose(list,"Приложения");
+    }
+    void providers(int x,int y){
+        PackageManager pm=getPackageManager();
+        ArrayList<Panel.Choice> list=new ArrayList<>();
+        for(AppWidgetProviderInfo info:widgets.manager.getInstalledProviders()){
+            if(info.provider.getPackageName().equals(getPackageName()))continue;
+            try{
+                String name=info.loadLabel(pm);if(name==null)name=info.provider.getShortClassName();
+                String desc=info.provider.getPackageName();
+                try{desc=pm.getApplicationLabel(pm.getApplicationInfo(desc,0)).toString();}catch(PackageManager.NameNotFoundException ignored){}
+                if(info.targetCellWidth>0)desc+="    "+info.targetCellWidth+" × "+info.targetCellHeight;
+                list.add(new Panel.Choice(name,desc,()->info.loadIcon(this,0),()->bind(info,x,y)));
+            }catch(RuntimeException ignored){}
+        }
+        choose(list,"Виджеты Android");
+    }
+    void choose(ArrayList<Panel.Choice> list,String title){
+        if(list.isEmpty()){toast(this,"Android не вернул доступных элементов");return;}
+        list.sort((a,b)->a.text.compareToIgnoreCase(b.text));panel(title).picker(list);
+    }
+    void insert(String type,String key,String label,int id,int x,int y,int w,int h){
+        Board.Page page=board.page();
+        Board.Item item=new Board.Item(type,key,label==null?"Виджет":label,id,x,y,w,h);
+        w=Math.min(Board.COLS,Math.max(1,w));h=Math.min(page.rows,Math.max(1,h));
+        if(!page.place(item,x,y,w,h,false)){
+            if(!page.place(item,x,y,1,1,true)){widgets.release(id);toast(this,"Ячейка занята");return;}
+            toast(this,"Добавлено 1 × 1. Нажми для изменения размера");
+        }
+        deck.commit();
+    }
+    void bind(AppWidgetProviderInfo info,int x,int y){
+        if(pending>0)return;
+        px=x;py=y;pageIndex=board.current;
+        try{
+            pending=widgets.host.allocateAppWidgetId();
+            if(widgets.manager.bindAppWidgetIdIfAllowed(pending,info.provider))configure();
+            else startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,pending)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER,info.provider),BIND);
+        }catch(RuntimeException e){cancelPending();toast(this,"Android не разрешил добавление виджета");}
+    }
+    void cancelPending(){widgets.release(pending);pending=-1;}
+    void configure(){
+        AppWidgetProviderInfo info=widgets.manager.getAppWidgetInfo(pending);
+        if(info==null){cancelPending();toast(this,"Виджет недоступен");return;}
+        if(info.configure==null){finishWidget();return;}
+        try{widgets.host.startAppWidgetConfigureActivityForResult(this,pending,0,CONFIG,null);}
+        catch(RuntimeException e){
+            if((info.widgetFeatures&AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL)!=0)finishWidget();
+            else{cancelPending();toast(this,"Открой настройку виджета на большом экране");}
+        }
+    }
+    void finishWidget(){
+        AppWidgetProviderInfo info=widgets.manager.getAppWidgetInfo(pending);
+        if(info==null||!board.go(pageIndex)){cancelPending();return;}
+        int id=pending;pending=-1;
+        float density=getResources().getDisplayMetrics().density;
+        int w=info.targetCellWidth>0?info.targetCellWidth:(int)Math.ceil(info.minWidth/(density*54));
+        int h=info.targetCellHeight>0?info.targetCellHeight:(int)Math.ceil(info.minHeight/(density*52));
+        insert(Board.WIDGET,info.provider.flattenToString(),info.loadLabel(getPackageManager()),id,px,py,w,h);
+    }
+    void wallpaper(){
+        panel("Обои").option("Системные обои","system".equals(board.wall),()->setWall("system",""))
+            .option("Фото, GIF или видео",!board.uri.isEmpty(),()->{
+                Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+                    .putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*"})
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                try{startActivityForResult(i,WALL);}catch(RuntimeException e){toast(this,"Выбор файла недоступен");}
+            }).option("Сумерки","dusk".equals(board.wall),()->setWall("dusk",""))
+            .note("Живые системные обои зависят от One UI. Для собственного фона выбери файл. Видео повторяется без звука.").show();
+    }
+    void setWall(String key,String uri){
+        String previous=board.uri;board.wall=key;board.uri=uri;deck.commit();
+        if(!previous.isEmpty()&&!previous.equals(uri))try{getContentResolver().releasePersistableUriPermission(
+                Uri.parse(previous),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(RuntimeException ignored){}
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==WALL&&result==RESULT_OK&&data!=null&&data.getData()!=null){
+            Uri uri=data.getData();
+            try{
+                String type=getContentResolver().getType(uri);
+                if(type==null||!(type.startsWith("image/")||type.startsWith("video/"))){toast(this,"Выбери фото или видео");return;}
+                getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                setWall(type.startsWith("video/")?"video":"image",uri.toString());
+            }catch(RuntimeException e){toast(this,"Выбери файл в памяти телефона");}
+        }
+        if((request==BIND||request==CONFIG)&&pending>0){
+            if(result!=RESULT_OK)cancelPending();
+            else if(request==BIND)configure();else finishWidget();
+        }
+    }
+    void overlay(){
+        boolean on=CoverService.running!=null;
+        Panel p=panel("Поверх экрана");
+        if(on)p.option("Выключить",true,()->{stopService(new Intent(this,CoverService.class));toast(this,"Выключено");});
+        else p.option("Включить",true,this::requestOverlay);
+        p.note("После разблокировки сложенного Flip появится сетка, если One UI разрешит доступ к дисплею. Четыре точки сворачивают окно. Удерживай свёрнутую кнопку для выхода.")
+         .note("Android запросит доступ «Поверх других приложений». Уведомление с кнопкой остановки можно разрешить отдельно.")
+         .option("Проверить дисплеи",this::diagnostic).show();
+    }
+    void diagnostic(){
+        StringBuilder text=new StringBuilder(Build.MODEL+"  ·  Android "+Build.VERSION.RELEASE+"\n");
+        for(Display d:getSystemService(DisplayManager.class).getDisplays()){
+            Display.Mode m=d.getMode();text.append("Экран ").append(d.getDisplayId()).append("   ")
+                .append(m.getPhysicalWidth()).append(" × ").append(m.getPhysicalHeight())
+                .append(d.getState()==Display.STATE_ON?"   вкл.":"   выкл.").append("\n");
+        }
+        text.append("Поверх окон  ·  ").append(Settings.canDrawOverlays(this)?"разрешено":"выключено");
+        panel("Диагностика").note(text.toString()).note("Служба  ·  "+(CoverService.running==null?"выключена":"активна"))
+            .note("Последнее событие\n"+prefs(this).getString("last","Служба ещё не запускалась"))
+            .note("Попытка показа\n"+prefs(this).getString("attempt","Дисплей пока не обнаружен"))
+            .option("Назад",true,this::overlay).show();
+    }
+    void requestOverlay(){
+        if(Settings.canDrawOverlays(this)){notifications();return;}
+        try{
+            awaitingOverlay=true;
+            startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())),WINDOW);
+        }catch(RuntimeException e){awaitingOverlay=false;toast(this,"Открой в настройках «Поверх других приложений»");}
+    }
+    void notifications(){
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY);
+        else enable();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==NOTIFY)enable();
+    }
+    void enable(){
+        try{
+            startForegroundService(new Intent(this,CoverService.class));
+            toast(this,"Сложи телефон и разблокируй внешний экран");
+        }catch(RuntimeException e){toast(this,"Android не разрешил запустить службу");}
+    }
+}
