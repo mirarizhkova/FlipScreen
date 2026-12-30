@@ -43,6 +43,32 @@ public class OverlayTest {
         }finally{controller.destroy();}
     }
 
+    private static boolean keepsScreenOn(CoverService service){
+        return ((((WindowManager.LayoutParams)service.window.getLayoutParams()).flags
+                & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)!=0);
+    }
+    @Test public void activeCoverRenewsScreenOnAndReturnsToIdleTimeout(){
+        ServiceController<CoverService> controller=startCover();
+        try{
+            CoverService service=controller.get();
+            android.provider.Settings.System.putInt(service.getContentResolver(),
+                android.provider.Settings.System.SCREEN_OFF_TIMEOUT,15000);
+            service.menu();service.window.performClick();
+            assertTrue(keepsScreenOn(service));
+            ShadowLooper main=shadowOf(Looper.getMainLooper());
+            main.idleFor(java.time.Duration.ofSeconds(10));
+            MotionEvent event=MotionEvent.obtain(0,10000,MotionEvent.ACTION_DOWN,30,30,0);
+            service.deck.dispatchTouchEvent(event);event.recycle();
+            main.idleFor(java.time.Duration.ofSeconds(10));
+            assertTrue(keepsScreenOn(service));
+            main.idleFor(java.time.Duration.ofSeconds(6));
+            assertFalse(keepsScreenOn(service));
+            event=MotionEvent.obtain(0,26000,MotionEvent.ACTION_DOWN,30,30,0);
+            service.deck.dispatchTouchEvent(event);event.recycle();
+            assertTrue(keepsScreenOn(service));
+            service.menu();assertFalse(keepsScreenOn(service));
+        }finally{controller.destroy();}
+    }
     @Test public void widgetSetupSurvivesStopAndDisplayChanges(){
         ServiceController<CoverService> controller=startCover();
         try(org.robolectric.android.controller.ActivityController<MainActivity> editor=
