@@ -223,7 +223,8 @@ public final class CoverService extends Service implements DisplayManager.Displa
         removeWindow();
         try{
             int size=small?dp(screen,38):WindowManager.LayoutParams.MATCH_PARENT;
-            int flags=FLAG_NOT_FOCUSABLE|FLAG_HARDWARE_ACCELERATED;
+            int flags=FLAG_HARDWARE_ACCELERATED;
+            if(small)flags|=FLAG_NOT_FOCUSABLE;
             if(!small)flags|=FLAG_LAYOUT_IN_SCREEN|FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS|FLAG_KEEP_SCREEN_ON;
             WindowManager.LayoutParams params=new WindowManager.LayoutParams(size,size,TYPE_APPLICATION_OVERLAY,flags,small?PixelFormat.TRANSLUCENT:PixelFormat.OPAQUE);
             params.gravity=Gravity.TOP|Gravity.LEFT;
@@ -263,7 +264,10 @@ public final class CoverService extends Service implements DisplayManager.Displa
         resetOnNextOpen("Окно внешнего экрана снова видно");
         refresh();
     }
-    public void widgetTapped(){/* Widget buttons (e.g. play/pause) must keep the deck visible. */}
+    public void widgetActivityStarted(){
+        // Let RemoteViews finish dispatch before removing its window.
+        if(deck!=null)handler.post(collapse);
+    }
     public void add(int x,int y){edit();}
     public void rows(){edit();}
     public void remove(Board.Item i){edit();}

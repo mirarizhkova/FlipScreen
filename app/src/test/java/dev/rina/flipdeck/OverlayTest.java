@@ -104,14 +104,48 @@ public class OverlayTest {
             assertTrue(service.window instanceof Ui.Handle);
         }finally{controller.destroy();}
     }
-    @Test public void widgetMediaControlsKeepOverlayVisible(){
+    @Test public void widgetOnlyCollapsesForActivity(){
         ServiceController<CoverService> controller=startCover();
         try{
             CoverService service=controller.get();
-            assertNotNull(service.deck);
-            service.widgetTapped();
-            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
-            assertNotNull(service.deck);
+            assertEquals(0,((WindowManager.LayoutParams)service.window.getLayoutParams()).flags
+                    & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+            java.util.List<IntentSender> sent=new java.util.ArrayList<>();
+            Context base=new ContextWrapper(service.screen){
+                @Override public void startIntentSender(IntentSender sender,Intent fill,int mask,
+                        int values,int extra,Bundle options) throws IntentSender.SendIntentException {
+                    sent.add(sender);
+                    if(sent.size()==3)throw new IntentSender.SendIntentException();
+                }
+            };
+            Context context=new Widgets.WidgetContext(base,service::widgetActivityStarted){
+                // Robolectric substitutes a Java fake for the platform binder.
+                @Override PendingIntent pendingIntent(IntentSender sender){
+                    return ((org.robolectric.fakes.RoboIntentSender)sender).getPendingIntent();
+                }
+            };
+            PendingIntent open=PendingIntent.getActivity(service,12,new Intent(service,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
+            for(PendingIntent action:new PendingIntent[]{
+                    PendingIntent.getBroadcast(service,10,new Intent("play"),PendingIntent.FLAG_IMMUTABLE),
+                    PendingIntent.getService(service,11,new Intent(service,CoverService.class),PendingIntent.FLAG_IMMUTABLE),
+                    open,open}){
+                android.widget.RemoteViews views=new android.widget.RemoteViews(service.getPackageName(),
+                        android.R.layout.simple_list_item_1);
+                views.setOnClickPendingIntent(android.R.id.text1,action);
+                View target=views.apply(context,new android.widget.FrameLayout(context));
+                int before=sent.size();
+                assertTrue(target.performClick());
+                assertEquals(before+1,sent.size());
+                assertEquals(action.getIntentSender(),sent.get(before));
+                shadowOf(Looper.getMainLooper()).idle();
+                if(sent.size()<4)assertNotNull(service.deck);
+                String result=Ui.prefs(service).getString("widgetAction","");
+                assertTrue(result,result.contains(sent.size()<3?"Команда без открытия окна":
+                        sent.size()==3?"Ошибка отправки":"Запрос открытия окна"));
+            }
+            assertTrue(service.window instanceof Ui.Handle);
+            assertTrue((((WindowManager.LayoutParams)service.window.getLayoutParams()).flags
+                    & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)!=0);
         }finally{controller.destroy();}
     }
     @Test public void unlockAlwaysStartsOnFirstGridPage(){

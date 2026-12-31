@@ -71,7 +71,7 @@ final class Grid extends FrameLayout {
             t.setText(Status.battery(c));t.setTextColor(0xFFD4FFE4);t.setGravity(Gravity.CENTER);t.setPadding(dp(c,4),0,dp(c,4),0);
             t.setAutoSizeTextTypeUniformWithConfiguration(9,40,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             t.setBackground(glass(c,0xAD103B38,0));v=t;
-        }else v=deck.widgets.view(c,i,w,h);
+        }else v=deck.widgets.view(c,i,w,h,deck.actions::widgetActivityStarted);
         if(!i.isApp()&&!Board.CLOCK.equals(i.type)){
             // Clip the whole hosted widget, including square or mismatched
             // backgrounds, independently of provider RemoteViews updates.
@@ -164,7 +164,6 @@ final class Grid extends FrameLayout {
                     else deck.actions.item(hit);
                 }else if(hit==null && page.items.isEmpty())deck.actions.edit();
                 else if(hit!=null && hit.isApp())deck.actions.open(hit);
-                else if(isWidget())deck.actions.widgetTapped();
             }
         }
         if(isWidget()&&!paging&&!edit)super.dispatchTouchEvent(e);

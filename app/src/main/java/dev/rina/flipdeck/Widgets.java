@@ -1,7 +1,9 @@
 package dev.rina.flipdeck;
 
 import android.appwidget.*;
-import android.content.Context;
+import android.app.PendingIntent;
+import android.content.*;
+import android.os.Parcel;
 import android.os.Bundle;
 import android.util.SizeF;
 import android.view.View;
@@ -51,11 +53,55 @@ final class Widgets {
         catch(RuntimeException e){android.util.Log.w("FlipDeck","Widget release "+id,e);}
     }
     void clear(){if(owner==this)host.clear();}
-    View view(Context c,Board.Item i,int width,int height){
+    // RemoteViews dispatches clicks through the inflated view's context.
+    // Forward the original sender (including collection fill-ins and display options).
+    static class WidgetContext extends ContextWrapper {
+        final Runnable activityStarted;
+        WidgetContext(Context base,Runnable activityStarted){
+            super(base);
+            this.activityStarted=activityStarted;
+        }
+        PendingIntent pendingIntent(IntentSender sender){
+            // Android 12–15 parcel both handles as the same binder. This is not
+            // an SDK guarantee, so validate the round trip before classifying.
+            Parcel p=Parcel.obtain();
+            try{
+                IntentSender.writeIntentSenderOrNullToParcel(sender,p);
+                p.setDataPosition(0);
+                PendingIntent action=PendingIntent.readPendingIntentOrNullFromParcel(p);
+                return action!=null&&sender.equals(action.getIntentSender())?action:null;
+            }finally{p.recycle();}
+        }
+        @Override public void startIntentSender(IntentSender sender,Intent fill,int mask,
+                int values,int extra,Bundle options) throws IntentSender.SendIntentException {
+            PendingIntent action=null;
+            boolean opensWindow=false;
+            try{
+                action=pendingIntent(sender);
+                opensWindow=action!=null&&action.isActivity();
+            }catch(RuntimeException e){
+                action=null;
+                android.util.Log.w("FlipDeck","Unknown widget action",e);
+            }
+            try{
+                super.startIntentSender(sender,fill,mask,values,extra,options);
+            }catch(IntentSender.SendIntentException|RuntimeException e){
+                record("Ошибка отправки · "+e.getClass().getSimpleName());
+                throw e;
+            }
+            record(action==null?"Тип неизвестен":opensWindow?"Запрос открытия окна":"Команда без открытия окна");
+            if(opensWindow)activityStarted.run();
+        }
+        private void record(String result){
+            Ui.prefs(this).edit().putString("widgetAction",android.text.format.DateFormat.format(
+                    "HH:mm:ss",System.currentTimeMillis())+" · "+result).apply();
+        }
+    }
+    View view(Context c,Board.Item i,int width,int height,Runnable activityStarted){
         try{
             AppWidgetProviderInfo info=manager.getAppWidgetInfo(i.widgetId);
             if(info!=null){
-                AppWidgetHostView v=host.createView(c,i.widgetId,info);
+                AppWidgetHostView v=host.createView(new WidgetContext(c,activityStarted),i.widgetId,info);
                 v.setPadding(0,0,0,0);
                 float d=c.getResources().getDisplayMetrics().density;
                 boolean digital=SamsungClock.digital(info,c.getPackageManager());

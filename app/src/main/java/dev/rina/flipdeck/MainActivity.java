@@ -324,12 +324,12 @@ public final class MainActivity extends Activity implements Deck.Actions {
     }
     public void open(Board.Item i){
         ComponentName name=ComponentName.unflattenFromString(i.key);
-        if(name!=null && launch(this,Intent.makeMainActivity(name))){
-            CoverService service=CoverService.running;
-            if(service!=null&&service.cover()!=null)service.returnSmall=true;
-        }
+        if(name!=null && launch(this,Intent.makeMainActivity(name)))widgetActivityStarted();
     }
-    public void widgetTapped(){/* In-widget controls do not dismiss the screen. */}
+    public void widgetActivityStarted(){
+        CoverService service=CoverService.running;
+        if(service!=null&&service.cover()!=null)service.returnSmall=true;
+    }
     void apps(int x,int y){
         PackageManager pm=getPackageManager();
         ArrayList<Panel.Choice> list=new ArrayList<>();
@@ -552,6 +552,7 @@ public final class MainActivity extends Activity implements Deck.Actions {
             .note("Последнее событие\n"+prefs(this).getString("last","Служба ещё не запускалась"))
             .note("Попытка показа\n"+prefs(this).getString("attempt","Дисплей пока не обнаружен"))
             .note("Возврат на первый экран\n"+prefs(this).getString("coverWake","Нет событий"))
+            .note("Последнее действие виджета\n"+prefs(this).getString("widgetAction","Нет событий"))
             .note("Добавление виджетов\n"+prefs(this).getString("widgetDebug","Нет событий"))
             .option("Назад",true,this::overlay).show();
     }

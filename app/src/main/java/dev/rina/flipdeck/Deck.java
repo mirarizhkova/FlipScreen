@@ -10,7 +10,7 @@ import static dev.rina.flipdeck.Ui.*;
 final class Deck extends FrameLayout {
     interface Actions{
         void edit();void menu();void add(int x,int y);void item(Board.Item i);void remove(Board.Item i);
-        void open(Board.Item i);void widgetTapped();void pages();void rows();
+        void open(Board.Item i);void widgetActivityStarted();void pages();void rows();
         default void interaction(){}
         default void windowReappeared(Deck showing){}
     }
